@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.firebase/
+.runtimeconfig.json
+*.local
+.env
+.env.*
+!.env.example
+firebase-debug*.log
+*-debug.log
+*.tsbuildinfo
+*.pem
+*serviceAccount*.json
+*firebase-adminsdk*.json
+.DS_Store
+coverage/
+functions/lib/
