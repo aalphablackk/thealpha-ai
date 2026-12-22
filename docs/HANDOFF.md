@@ -76,3 +76,5 @@ Owner reported manual-interrupt-only behavior. This revision starts hands-free s
 Phase 2 defaults refinement: automatic Groq when configured, first-use cloud consent, explicit provider selection retained locally per account; female English voice preference includes documented Microsoft voice names and remains user-selectable. Keep provider keys in .env.local/Worker secrets.
 
 Wake diagnostics refinement: persistent reasons in the call controls, explicit local pack installation consent with data caveat, UK/US fallback and matching call locale. No automatic download or remote wake.
+
+Chat polish: compact accessible icon buttons, call controls and an Activities view grounded in saved workspace records and current session state. Reply mode and history-clear moved into Settings; no new external automation.

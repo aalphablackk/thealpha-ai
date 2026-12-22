@@ -13,6 +13,8 @@ import {
   PhoneOff,
   MicOff,
   AudioLines,
+  Activity,
+  MessageSquare,
 } from "lucide-react";
 import {
   careerIntent,
@@ -21,6 +23,7 @@ import {
   type Intent,
 } from "./conversation";
 import Core from "./Core";
+import ActivityPanel from "./ActivityPanel";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
 import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
@@ -106,6 +109,7 @@ export default function Assistant({
     [settings, show] = useState(false),
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
+  const [activities, setActivities] = useState(false);
   const [providers, setProviders] = useState<ProviderOption[]>([]);
   const [providerStatus, setProviderStatus] = useState(
     "Checking configured providers…",
@@ -556,6 +560,7 @@ export default function Assistant({
       return;
     }
     stopWake();
+    setActivities(false);
     const beganInCall = callLife.isActive();
     const privateVoice = beganInCall && spoken;
     if (beganInCall && isEndCallIntent(original)) {
@@ -941,6 +946,7 @@ export default function Assistant({
     sharedCallTurns.current.clear();
     lastCallAnswer.current = null;
     localCall.current = fromWake;
+    setActivities(false);
     show(false);
     timerAlert.current.prime();
     // Start call is the one-time opt-in. Check microphone once, then rearm
@@ -1138,6 +1144,30 @@ export default function Assistant({
             : busy
               ? "Working"
               : "Ready";
+  const activityNow = call ? "Voice call · " + callStatus
+    : wake ? "Local wake listening"
+      : busy ? "Preparing a response"
+        : mic ? "Listening to voice input"
+          : talk ? "Speaking a response"
+            : alarm ? "Timer alarm awaiting acknowledgement"
+              : end > 0 ? "Timer running · " + duration(end - now)
+                : "No active work";
+  const replyControl = (
+    <label className="replyMode">
+      Replies
+      <select value={mode} disabled={busy || call} onChange={(e) => {
+        stopWake();
+        stop();
+        const next = e.target.value as Mode;
+        setMode(next);
+        localStorage.setItem("reply." + uid, next);
+      }}>
+        <option value="auto">Match input</option>
+        <option value="text">Text only</option>
+        <option value="voice">Always speak</option>
+      </select>
+    </label>
+  );
   return (
     <aside
       id="assistant"
@@ -1149,25 +1179,39 @@ export default function Assistant({
     >
       <div className="row">
         <strong>Alpha assistant</strong>
-        <div className="tools">
-          <button
-            title={chatHome ? "Clear conversation" : "Conversation history"}
-            aria-label={
-              chatHome ? "Clear conversation" : "Conversation history"
-            }
-            disabled={busy}
-            onClick={(e) =>
-              chatHome ? void clearChat(e.currentTarget) : expand(!history)
-            }
-          >
-            {chatHome ? <Trash2 /> : <History />}
-          </button>
+        <div className="tools chat-actions">
+          {chatHome ? <>
+            {!call && <button
+              ref={startCallButton}
+              type="button"
+              className="icon-control call-launch"
+              title="Start voice call"
+              aria-label="Start voice call"
+              disabled={busy || mic || talk || !!draft.trim()}
+              onClick={() => {setActivities(false); beginCall();}}
+            ><Phone aria-hidden="true"/></button>}
+            {!call && <button
+              type="button"
+              className="icon-control"
+              title={wake ? "Disable wake phrase" : "Enable wake phrase"}
+              aria-label={wake ? "Disable wake phrase" : "Enable wake phrase"}
+              disabled={!wake && (busy || mic || talk || !!draft.trim() || wakeInstalling)}
+              aria-pressed={wake}
+              onClick={() => void toggleWake()}
+            ><AudioLines aria-hidden="true"/></button>}
+            <button type="button" className="icon-control" title="Activities" aria-label="Activities"
+              aria-expanded={activities} aria-controls="alpha-activities"
+              onClick={() => {show(false);setActivities(!activities);}}
+            ><Activity aria-hidden="true"/>{busy && <span className="activity-indicator" aria-hidden="true"/>}</button>
+          </> : <button title="Conversation history" aria-label="Conversation history" disabled={busy} onClick={() => expand(!history)}><History aria-hidden="true"/></button>}
           <button
             ref={settingsButton}
+            className={chatHome ? "icon-control" : ""}
             title="AI model settings"
             aria-label="AI model settings"
             onClick={() => {
               if (call || wake) endCall();
+              setActivities(false);
               show(!settings);
             }}
           >
@@ -1175,10 +1219,8 @@ export default function Assistant({
           </button>
         </div>
       </div>
-      {chatHome && (
-        <small className="history-status" role="status">
-          {historyStatus}
-        </small>
+      {chatHome && !["Local history", "History synced"].includes(historyStatus) && (
+        <small className="history-status" role="status">{historyStatus}</small>
       )}
       {chatHome && call && (
         <section
@@ -1198,30 +1240,29 @@ export default function Assistant({
             <div className="call-controls">
               <button
                 type="button"
-                className="secondary"
+                className="icon-control"
                 aria-pressed={callMuted}
+                title={callMuted ? "Resume microphone" : "Mute microphone"}
+                aria-label={callMuted ? "Resume microphone" : "Mute microphone"}
                 onClick={muteCall}
-              >
-                <MicOff />
-                {callMuted ? "Resume microphone" : "Mute microphone"}
-              </button>
+              >{callMuted ? <MicOff aria-hidden="true"/> : <Mic aria-hidden="true"/>}</button>
               <button
                 type="button"
-                className="primary call-end"
+                className="icon-control call-end"
+                title="End call" aria-label="End call"
                 onClick={() => endCall()}
-              >
-                <PhoneOff />
-                End call
-              </button>
+              ><PhoneOff aria-hidden="true"/></button>
               {!callMuted && !typingPaused && (talk || cloud) && (
-                <button type="button" className="secondary" onClick={interrupt}>
-                  <Mic />
-                  Interrupt and speak
+                <button type="button" className="icon-control" onClick={interrupt}
+                  title="Interrupt and speak" aria-label="Interrupt and speak">
+                  <Mic aria-hidden="true"/>
                 </button>
               )}
               <button
                 type="button"
-                className="link"
+                className="icon-control"
+                title={handsFree ? "Disable hands-free interruption" : "Enable hands-free interruption"}
+                aria-label={handsFree ? "Disable hands-free interruption" : "Enable hands-free interruption"}
                 aria-pressed={handsFree}
                 disabled={callStarting || (!handsFree && (busy || talk))}
                 onClick={() => {
@@ -1238,19 +1279,16 @@ export default function Assistant({
                   }
                 }}
               >
-                {handsFree
-                  ? "Disable hands-free interruption"
-                  : "Enable hands-free interruption"}
+                <AudioLines aria-hidden="true"/>
               </button>
               {lastCallAnswer.current && (
                 <button
                   type="button"
-                  className="link"
+                  className="icon-control"
+                  title="Share latest answer in chat" aria-label="Share latest answer in chat"
                   disabled={busy || !!draft.trim()}
                   onClick={() => void ask("send that in chat", true)}
-                >
-                  Share latest answer in chat
-                </button>
+                ><MessageSquare aria-hidden="true"/></button>
               )}
             </div>
             <small className="barge-status" role="status">
@@ -1277,28 +1315,8 @@ export default function Assistant({
           </div>
         </section>
       )}
-      {chatHome && !call && (
+      {chatHome && !call && (wakeStatus || wakePack) && (
         <div className="call-controls idle-call-controls">
-          <button
-            ref={startCallButton}
-            type="button"
-            className="primary"
-            disabled={busy || mic || talk || !!draft.trim()}
-            onClick={() => beginCall()}
-          >
-            <Phone />
-            Start voice call
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={!wake && (busy || mic || talk || !!draft.trim() || wakeInstalling)}
-            aria-pressed={wake}
-            onClick={() => void toggleWake()}
-          >
-            <AudioLines />
-            {wake ? "Disable wake phrase" : "Enable wake phrase"}
-          </button>
           {wakePack && !wake && (
             <button type="button" className="secondary" disabled={wakeInstalling || busy || mic || talk} onClick={() => void installLocalWakePack()}>
               {wakeInstalling ? "Installing pack…" : "Install local language pack"}
@@ -1307,34 +1325,13 @@ export default function Assistant({
           {wakeStatus && <small className="wake-status" role="status">{wakeStatus}</small>}
         </div>
       )}
-      {chatHome && !call && !wake && (
+      {chatHome && !call && !wake && !activities && !settings && (
         <small className="call-disclosure">
-          Calls use browser speech services and automatically check the local
-          interruption microphone. No microphone outside a call unless you
-          enable wake detection.
+          Voice calls use browser speech. Wake detection is local and off until enabled.
         </small>
       )}
-      {!call && (
-        <label className="replyMode">
-          Replies
-          <select
-            value={mode}
-            disabled={busy || call}
-            onChange={(e) => {
-              stopWake();
-              stop();
-              const next = e.target.value as Mode;
-              setMode(next);
-              localStorage.setItem("reply." + uid, next);
-            }}
-          >
-            <option value="auto">Match input</option>
-            <option value="text">Text only</option>
-            <option value="voice">Always speak</option>
-          </select>
-        </label>
-      )}
-      {!call && (chatHome || !settings) && (
+      {!chatHome && !call && replyControl}
+      {!call && !activities && !settings && (
         <button
           className={"orb " + (last ? "small" : "")}
           disabled={busy && !cloud}
@@ -1350,14 +1347,8 @@ export default function Assistant({
           <Core active={mic || talk || busy} />
         </button>
       )}
-      {!call && (
-        <button
-          className="state"
-          onClick={() => {
-            if (call || wake) endCall();
-            show(!settings);
-          }}
-        >
+      {!call && !activities && !settings && (
+        <span className="state" role="status">
           {wake
             ? "Local wake listener"
             : mic
@@ -1372,10 +1363,11 @@ export default function Assistant({
                     : engine
                       ? "On-device AI"
                       : "Local commands"}
-        </button>
+        </span>
       )}
       {settings && (
         <section className="setup">
+          {chatHome && replyControl}
           <h3>Choose an AI model</h3>
           <label>
             Cloud provider
@@ -1516,6 +1508,8 @@ export default function Assistant({
             is optional, local only, and requires an installed on-device English
             (UK or US) language pack. It never activates in the background.
           </p>
+          {chatHome && <button type="button" className="secondary" title="Clear conversation" aria-label="Clear conversation"
+            disabled={busy} onClick={(e) => void clearChat(e.currentTarget)}><Trash2 aria-hidden="true"/> Clear conversation</button>}
           <button className="link" onClick={() => show(false)}>
             Back to chat
           </button>
@@ -1551,7 +1545,8 @@ export default function Assistant({
           </button>
         </div>
       )}
-      {!settings &&
+      {chatHome && activities && <ActivityPanel items={items} current={activityNow} history={historyStatus} close={() => setActivities(false)}/>}
+      {!settings && !activities &&
         (last || partial ? (
           <div
             className="answers"

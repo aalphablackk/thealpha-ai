@@ -218,6 +218,15 @@ await until(() => button("Explore local demo"), "demo");
 click("Explore local demo");
 await until(() => button("AI model settings"), "chat");
 assert.equal(recognitions.length, 0);
+assert.equal(button("Start voice call").textContent.trim(), "");
+assert.equal(button("Start voice call").title, "Start voice call");
+click("Activities");
+await until(() => w.document.querySelector(".activity-panel"), "activity panel");
+assert.ok(w.document.querySelector(".activity-panel").textContent.includes("Recent workspace records"));
+assert.ok(w.document.querySelector(".activity-panel").textContent.includes("No active work"));
+assert.ok(w.document.querySelector(".ask"));
+click("Back to chat");
+await until(() => !w.document.querySelector(".activity-panel"), "activity closed");
 click("AI model settings");
 const select = await until(
   () =>
@@ -359,6 +368,13 @@ const surface = w.document.querySelector(".call-surface");
 assert.ok(surface?.querySelector(".call-core canvas"));
 assert.ok(surface.contains(button("End call")));
 assert.ok(surface.contains(button("Mute microphone")));
+assert.equal(button("End call").textContent.trim(), "");
+assert.equal(button("Mute microphone").title, "Mute microphone");
+click("Activities");
+await until(() => w.document.querySelector(".activity-panel"), "activities during call");
+assert.ok(surface.contains(button("End call")));
+assert.ok(w.document.querySelector(".activity-panel").textContent.includes("Voice call"));
+click("Back to chat");
 assert.ok(surface.parentElement.querySelector(".ask"));
 assert.ok(!surface.contains(input()));
 assert.ok(w.document.querySelector(".conversation .answers"));
@@ -496,6 +512,8 @@ assert.equal(recognitions.length, 10);
 // Clear history is destructive only after explicit approval. Escape and Cancel
 // preserve the completed turns and restore keyboard focus to the trigger.
 const initial = w.localStorage.getItem(chatKey);
+click("AI model settings");
+await until(() => button("Clear conversation"), "clear control in settings");
 assert.ok(initial && JSON.parse(initial).length === initialHistory + 3);
 click("Clear conversation");
 await until(() => confirmation(), "clear confirmation");

@@ -24,3 +24,14 @@ test("chat viewport is bounded, only conversation content scrolls and controls r
   assert.match(final, /\.call-surface\s*\{[^}]*flex:\s*none/s);
   assert.match(final, /@media \(max-width: 480px\)/);
 });
+test("compact controls retain accessible names and activity panel is a bounded view", () => {
+  const ui = readFileSync("src/Assistant.tsx", "utf8");
+  const css = readFileSync("src/style.css", "utf8");
+  const activity = readFileSync("src/ActivityPanel.tsx", "utf8");
+  assert.match(ui, /className="icon-control call-launch"[^>]*title="Start voice call"[^>]*aria-label="Start voice call"[^>]*>[\s\S]*?<Phone aria-hidden="true"\/>/);
+  assert.match(ui, /className="icon-control call-end"[^>]*title="End call" aria-label="End call"/);
+  assert.match(ui, /aria-label="Activities"[^>]*aria-expanded=\{activities\}/);
+  assert.match(css, /\.conversation \.activity-panel\s*\{[^}]*flex:\s*1 1 0[^}]*overflow-y:\s*auto/);
+  assert.match(activity, /items\.filter\(item => item\.area === 0/);
+  assert.match(activity, /Background external actions are not enabled/);
+});
