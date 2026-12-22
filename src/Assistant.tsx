@@ -35,7 +35,9 @@ import {
   retainCallTurn,
 } from "./callConversation";
 import { preferredVoice } from "./voicePreference";
-import { resolveProvider, fallbackProviders } from "./providerPreference";
+import { resolveProvider, needsDetailedAnswer } from "./providerPreference";
+import { continuationMessages, mergeContinuation, type PartialReply } from "./continuation";
+import { MAX_ANSWER } from "./chatHistory";
 import { requestWithFallback } from "./providerFallback";
 import { createInterruptionSession } from "./voiceActivity";
 import { recentTurns, type ChatTurn } from "./chatHistory";
@@ -117,8 +119,9 @@ export default function Assistant({
     "Checking configured providers…",
   );
   const [providerChoice, setProviderChoice] = useState(() => localStorage.getItem("provider." + uid) ?? "auto");
+  const [routingMode,setRoutingMode] = useState(() => localStorage.getItem("routing."+uid)==="priority"?"priority":"smart");
   const provider = resolveProvider(providerChoice, providers);
-  const fallbackIds = fallbackProviders(provider, providers);
+  const fallbackIds = providers.map(p=>p.id);
   const providerName = (id:string) => providers.find(p => p.id === id)?.name ?? id;
   const fallbackNames = fallbackIds.map(providerName).join(", ");
   const consented = useRef(new Set<string>());
@@ -138,7 +141,7 @@ export default function Assistant({
     }, trigger);
   }
   const [cloud, setCloud] = useState<AbortController | null>(null);
-  const [partial, setPartial] = useState<{ q: string; a: string; failed?: boolean } | null>(null);
+  const [partial, setPartial] = useState<PartialReply | null>(null);
   const [call, setCall] = useState(false);
   const [callMuted, setCallMuted] = useState(false);
   const [typingPaused, setTypingPaused] = useState(false);
@@ -290,7 +293,7 @@ export default function Assistant({
       setFallbackEnabled(false);
       setProviderStatus(
         next.length
-          ? "Groq is the automatic default when configured. Confirm cloud use on the first question."
+          ? "Automatic can use Gemini for detailed prompts and Groq for quick conversation. Confirm each cloud provider before use."
           : "No cloud provider configured. Local models and commands still work.",
       );
     } catch (e) {
@@ -599,6 +602,7 @@ export default function Assistant({
     let a = "";
     let spokenAnswer: string | undefined;
     let received = "";
+    let receivedProvider = "";
     let preservePartial = false;
     let complete = false;
     try {
@@ -661,22 +665,24 @@ export default function Assistant({
           );
           if (updates.length) await write(updates);
         }
-        a = result.answer;
+        a = result.answer.trim();
         spokenAnswer = result.speechAnswer;
       } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
         a = summary(items, area, today);
       else if (provider) {
-        if (!consented.current.has(provider)) {
-          if (!await approveProvider(provider) || !mounted.current || (beganInCall && !callLife.isActive())) {
+        const detailed = providerChoice==="auto" && routingMode==="smart" && needsDetailedAnswer(q);
+        const selected = resolveProvider(providerChoice,providers,detailed);
+        if (!consented.current.has(selected)) {
+          if (!await approveProvider(selected) || !mounted.current || (beganInCall && !callLife.isActive())) {
             tip("Cloud request not sent.");
             return;
           }
-          consented.current.add(provider);
+          consented.current.add(selected);
         }
         const request = new AbortController();
         modelRequest.current = request;
         setCloud(request);
-        if (!privateVoice) setPartial({ q, a: "" });
+        if (!privateVoice) setPartial({ q, a: "",provider:selected });
         const interrupted = interruptedQuestion.current;
         const history = beganInCall
           ? recentTurns(messages, callTurns.current)
@@ -694,19 +700,22 @@ export default function Assistant({
           : history;
         const payload = modelHistory(context, q);
         const result = await requestWithFallback({
-          automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: provider,
+          automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: selected, detailed,
           configured: providers, consented: consented.current, signal: request.signal,
-          ask: (id, onText) => askProvider(backend, id, payload, onText, request.signal),
+          ask: (id, onText) => {
+            receivedProvider=id;
+            return askProvider(backend,id,payload,onText,request.signal);
+          },
           onText: (text) => {
             if (!privateVoice && mounted.current && !request.signal.aborted) {
               received = text;
-              setPartial({ q, a: text });
+              setPartial({ q, a: text, provider:receivedProvider });
             }
           },
           onFallback: (previous, next) => tip(providerName(previous) + " temporarily unavailable. Trying approved " + providerName(next) + "…"),
         });
-        a = result.answer;
-        if (mounted.current) tip("Reply from " + providerName(result.provider) + (result.usedFallback ? " (automatic fallback)." : "."));
+        a = result.answer.trim();
+        if (mounted.current) tip("Reply from " + providerName(result.provider) + (result.usedFallback ? " (automatic fallback)." : detailed ? " (automatic detailed routing)." : "."));
         if (request.signal.aborted || !mounted.current)
           throw Error("Reply cancelled.");
       } else if (engine) {
@@ -777,7 +786,7 @@ export default function Assistant({
     } catch (e) {
       // Failed public replies remain visible, but never become completed/saved turns.
       preservePartial = !!received.trim() && !privateVoice && !modelRequest.current?.signal.aborted;
-      if (mounted.current && preservePartial) setPartial({ q, a: received, failed: true });
+      if (mounted.current && preservePartial) setPartial({ q, a: received, provider:receivedProvider, failed: true });
       if (mounted.current)
         tip(
           modelRequest.current?.signal.aborted
@@ -802,6 +811,70 @@ export default function Assistant({
         } else if (keepCallAfterCancel.current) {
           keepCallAfterCancel.current = false;
         } else if (!complete && beganInCall) callLife.end();
+      }
+    }
+  }
+  function continuationProvider(previous:PartialReply) {
+    return providerChoice==="auto" && previous.provider && providers.some(p=>p.id===previous.provider)
+      ? previous.provider : provider;
+  }
+  async function continueReply(previous:PartialReply) {
+    if (!previous.failed || busy || inFlight.current) return;
+    const target=continuationProvider(previous);
+    if (!target) { tip("Choose a cloud provider in AI model settings to continue."); return; }
+    let payload;
+    try { payload=continuationMessages(previous.q,previous.a); }
+    catch(error) { tip((error as Error).message);return; }
+    inFlight.current=true;
+    wait(true);
+    let combined=previous.a;
+    let latestProvider=previous.provider;
+    let completed=false;
+    try {
+      if (callLife.isActive()) endCall();
+      stopWake();
+      stop();
+      // Even a previously approved provider needs explicit cross-provider
+      // consent for the failed answer's text and original question.
+      if (target!==previous.provider || !consented.current.has(target)) {
+        const allowed=await confirmation.ask({
+          title:"Continue with "+providerName(target)+"?",
+          description:"Alpha will send your original question and up to 3,200 characters of the unfinished answer to "+providerName(target)+". The provider may have different data and billing terms. No other provider will receive this continuation. Confirm that your selected account remains free-only.",
+          confirmLabel:"Continue response",focusFallback:settingsButton.current,
+        });
+        if(!allowed||!mounted.current)return;
+        consented.current.add(target);
+      }
+      const control=new AbortController();
+      currentQuestion.current=previous.q;
+      modelRequest.current=control;
+      setCloud(control);
+      setPartial({...previous,failed:false});
+      tip("Continuing with "+providerName(target)+"…");
+      const answer=await askProvider(backend,target,payload,raw=>{
+        if(control.signal.aborted||!mounted.current)return;
+        combined=mergeContinuation(previous.a,raw,true);
+        if(combined!==previous.a)latestProvider=target;
+        setPartial({...previous,a:combined,provider:latestProvider,failed:false});
+      },control.signal);
+      if(control.signal.aborted||!mounted.current)throw Error("Continuation cancelled.");
+      combined=mergeContinuation(previous.a,answer);
+      if(combined===previous.a)throw Error("The model repeated the previous text. Try again or choose a different approved provider.");
+      await append(previous.q,combined);
+      completed=true;
+      if(draftLatest.current.trim()===previous.q)compose("");
+      tip("Response completed by "+providerName(target)+".");
+    } catch(error) {
+      if(mounted.current)tip(modelRequest.current?.signal.aborted
+        ? "Continuation cancelled. Your incomplete answer is still here."
+        : (error as Error).message);
+    } finally {
+      modelRequest.current=null;
+      currentQuestion.current="";
+      inFlight.current=false;
+      if(mounted.current) {
+        setCloud(null);wait(false);
+        setPartial(completed?null:{...previous,a:combined,provider:latestProvider,failed:true});
       }
     }
   }
@@ -1423,7 +1496,7 @@ export default function Assistant({
                 }
               }}
             >
-              <option value="auto">Automatic (Groq first, then configured providers)</option>
+              <option value="auto">Automatic (choose from configured providers)</option>
               <option value="">None (local only)</option>
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1433,7 +1506,19 @@ export default function Assistant({
             </select>
           </label>
           <small role="status">{providerStatus}</small>
-          {providerChoice === "auto" && fallbackIds.length > 0 && (
+          {providerChoice==="auto" && <label>
+            Automatic routing
+            <select aria-label="Automatic routing" value={routingMode} disabled={busy}
+              onChange={event=>{
+                const mode=event.target.value==="priority"?"priority":"smart";
+                setRoutingMode(mode);localStorage.setItem("routing."+uid,mode);
+                setFallbackEnabled(false);consented.current.clear();
+              }}>
+              <option value="smart">Smart (Gemini detailed, Groq quick)</option>
+              <option value="priority">Groq first for every question</option>
+            </select>
+          </label>}
+          {providerChoice === "auto" && fallbackIds.length > 1 && (
             <label>
               <input type="checkbox" checked={fallbackEnabled} disabled={busy}
                 onChange={async (event) => {
@@ -1445,7 +1530,7 @@ export default function Assistant({
                   const trigger = event.currentTarget;
                   const accepted = await confirmation.ask({
                     title: "Allow approved provider fallback this session?",
-                    description: "If " + providerName(provider) + " temporarily fails before providing output, Alpha may send the same question and bounded conversation context to these configured providers in order: " + fallbackNames + ". One attempt per provider. Every attempt uses the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
+                    description: "Automatic routing may start with Gemini for detailed questions or Groq for quick chat. Only if a provider temporarily fails before output, Alpha may send the same bounded conversation context to the next approved configured provider: " + fallbackNames + ". One attempt per provider; all attempts use the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
                     confirmLabel: "Allow provider fallback",
                     focusFallback: settingsButton.current,
                   }, trigger);
@@ -1652,6 +1737,8 @@ export default function Assistant({
                 <MarkdownReply text={partial.a || "Thinking…"} streaming={!partial.failed} />
                 {partial.failed ? <>
                   <small role="status">Incomplete reply · not saved to history.</small>
+                  {continuationProvider(partial) && partial.a.length<MAX_ANSWER && <button className="secondary" type="button" disabled={busy} onClick={()=>void continueReply(partial)}>Continue response</button>}
+                  {continuationProvider(partial) && <small>Continue with {providerName(continuationProvider(partial))}. No automatic provider switching.</small>}
                   <button className="secondary" type="button" disabled={busy} onClick={() => void ask(partial.q)}>Retry reply</button>
                 </> : <small role="status">Generating reply…</small>}
               </section>

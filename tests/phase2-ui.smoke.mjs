@@ -192,16 +192,22 @@ w.fetch = async (url, init = {}) => {
     if (responseMode === "rate-limit" && body.provider !== "openrouter")
       return Response.json({error:"Provider quota reached.",retryable:true},{status:429});
     if (responseMode === "length")
-      return new Response('data: {"choices":[{"delta":{"content":"Incomplete example"}}]}\ndata: {"choices":[{"finish_reason":"length"}]}\ndata: [DONE]\n');
+      return new Response('data: {"choices":[{"delta":{"content":"Incomplete example"}}]}\n\ndata: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n');
+    if (responseMode === "continue")
+      return new Response('data: {"choices":[{"delta":{"content":" additional completed"}}]}\n\ndata: [DONE]\n\n');
+    if (responseMode === "continue-stall")
+      return new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":" additional"}}]}\n\n'));},cancel(){}}));
+    if (responseMode === "large-batch")
+      return new Response(Array.from({length:400},()=> "data: "+JSON.stringify({choices:[{delta:{reasoning:"r".repeat(200)}}]})+"\n\n").join("")+'data: {"choices":[{"delta":{"content":"Large batch completed"}}]}\n\ndata: [DONE]\n\n');
     if (responseMode === "markdown")
-      return new Response("data: "+JSON.stringify({choices:[{delta:{content:"## Roadmap\n\n| Goal | Why |\n| --- | --- |\n| **Model** | Fit |\n\n- Lesson\n\n\`\`\`py\nprint('hi')\n\`\`\`\n\n<script>alert(1)</script>\n\n[bad](javascript:alert) ![bad](https://example.com/image.png) [safe](https://example.com/)"}}]})+"\ndata: [DONE]\n");
+      return new Response("data: "+JSON.stringify({choices:[{delta:{content:"## Roadmap\n\n| Goal | Why |\n| --- | --- |\n| **Model** | Fit |\n\n- Lesson\n\n\`\`\`py\nprint('hi')\n\`\`\`\n\n<script>alert(1)</script>\n\n[bad](javascript:alert) ![bad](https://example.com/image.png) [safe](https://example.com/)"}}]})+"\n\ndata: [DONE]\n\n");
     if (stall)
       return new Response(
         new ReadableStream({
           start(c) {
             c.enqueue(
               new TextEncoder().encode(
-                'data: {"choices":[{"delta":{"content":"partial output"}}]}\n',
+                'data: {"choices":[{"delta":{"content":"partial output"}}]}\n\n',
               ),
             );
           },
@@ -209,7 +215,7 @@ w.fetch = async (url, init = {}) => {
         }),
       );
     return new Response(
-      'data: {"choices":[{"delta":{"content":"Mocked "}}]}\ndata: {"choices":[{"delta":{"content":"response"}}]}\ndata: [DONE]\n',
+      'data: {"choices":[{"delta":{"content":"Mocked "}}]}\n\ndata: {"choices":[{"delta":{"content":"response"}}]}\n\ndata: [DONE]\n\n',
     );
   }
   return new Response(null, { status: 404 });
@@ -357,7 +363,10 @@ responseMode="markdown";
 type("Explain ML roadmap");
 await until(() => !button("Send").disabled, "Markdown request ready");
 click("Send");
+await until(()=>confirmation(),"Gemini detailed first-use consent");
+confirmButton("Connect provider").click();
 await until(() => countNow()===beforeMarkdown+1 && input().value==="", "Markdown answer saved");
+assert.equal(requests.at(-1).provider,"gemini");
 const markdownPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
 assert.equal(markdownPanel.querySelector("h2").textContent,"Roadmap");
 assert.equal(markdownPanel.querySelector("table th").textContent,"Goal");
@@ -373,9 +382,52 @@ await until(() => button("Retry reply"), "length visible recovery control");
 assert.equal(countNow(),beforeMarkdown+1);
 assert.match(w.document.querySelector(".streaming-reply").textContent,/Incomplete example.*Incomplete reply/s);
 assert.equal(input().value,"Give me a longer answer");
+responseMode="continue-stall";
+click("Continue response");
+await until(()=>w.document.querySelector(".streaming-reply").textContent.includes("Incomplete example additional"),"continuation stream");
+click("Stop reply");
+await until(()=>button("Continue response") && w.document.querySelector(".assistant .hint")?.textContent.includes("Continuation cancelled"),"cancel retains partial");
+assert.equal(countNow(),beforeMarkdown+1);
+assert.match(w.document.querySelector(".streaming-reply").textContent,/Incomplete example additional/);
+// Explicitly selecting a different provider still requires confirmation of
+// that continuation's cross-provider transfer.
+click("AI model settings");
+const alternate=await until(()=>w.document.querySelector('[aria-label="Cloud provider"]'),"provider choice for continuation");
+alternate.value="groq";
+alternate.dispatchEvent(new w.Event("change",{bubbles:true}));
+await until(()=>confirmation(),"manual provider consent");
+confirmButton("Connect provider").click();
+await until(()=>button("Continue response"),"return to incomplete answer");
+const beforeTransfer=requests.length;
+click("Continue response");
+await until(()=>confirmation(),"cross-provider consent");
+confirmButton("Cancel").click();
+await closeConfirmation();
+await until(()=>button("Continue response")&&!button("Continue response").disabled,"cross-provider cancel retains text");
+assert.equal(requests.length,beforeTransfer);
+responseMode="continue";
+click("Continue response");
+await until(()=>confirmation(),"cross-provider consent again");
+confirmButton("Continue response").click();
+await until(() => countNow()===beforeMarkdown+2 && input().value==="", "continuation completes");
+assert.equal(JSON.parse(w.localStorage.getItem("alpha.demo.chat.v1")).at(-1).a,"Incomplete example additional completed");
+assert.equal(requests.at(-1).provider,"groq");
+assert.equal(requests.at(-1).messages[1].content,"Incomplete example additional");
+assert.equal(button("Retry reply"),undefined);
+click("AI model settings");
+const autoAgain=await until(()=>w.document.querySelector('[aria-label="Cloud provider"]'),"restore smart automatic");
+autoAgain.value="auto";autoAgain.dispatchEvent(new w.Event("change",{bubbles:true}));
+click("Back to chat");
+responseMode="length";
+type("Give me another longer answer");
+await until(()=>!button("Send").disabled,"retry setup");
+click("Send");
+await until(()=>confirmation(),"renew Gemini consent");
+confirmButton("Connect provider").click();
+await until(()=>button("Retry reply"),"retry available");
 responseMode="default";
 click("Retry reply");
-await until(() => countNow()===beforeMarkdown+2 && input().value==="", "retry completes");
+await until(()=>countNow()===beforeMarkdown+3 && input().value==="", "fresh retry completes");
 assert.equal(button("Retry reply"),undefined);
 click("AI model settings");
 const fallbackToggle=await until(()=>w.document.querySelector('input[type="checkbox"]'),"fallback toggle");
@@ -390,9 +442,16 @@ type("Explain a fallback example");
 await until(()=>!button("Send").disabled,"fallback draft ready");
 const beforeFallback=requests.length;
 click("Send");
-await until(()=>countNow()===beforeMarkdown+3 && input().value==="", "fallback answered");
+await until(()=>countNow()===beforeMarkdown+4 && input().value==="", "fallback answered");
 assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini","cloudflare","openrouter"]);
 assert.match(w.document.querySelector(".assistant .hint").textContent,/Reply from OpenRouter/);
+responseMode="large-batch";
+type("Give me a test answer");
+await until(()=>!button("Send").disabled,"large batch ready");
+click("Send");
+await until(()=>countNow()===beforeMarkdown+5&&input().value==="","large valid SSE batch completed");
+assert.equal(requests.at(-1).provider,"groq");
+assert.equal(JSON.parse(w.localStorage.getItem("alpha.demo.chat.v1")).at(-1).a,"Large batch completed");
 responseMode="default";
 
 type("Explain mango trees");
@@ -638,6 +697,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety and incomplete retry, consented ordered provider fallback, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();

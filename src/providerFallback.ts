@@ -9,6 +9,7 @@ export async function requestWithFallback(options: {
   automatic: boolean;
   enabled: boolean;
   primary: string;
+  detailed?: boolean;
   configured: {id: string}[];
   consented: Set<string>;
   signal: AbortSignal;
@@ -18,7 +19,7 @@ export async function requestWithFallback(options: {
 }) {
   if (!options.consented.has(options.primary)) throw Error("Provider consent required.");
   const queue = [options.primary, ...(options.automatic && options.enabled
-    ? fallbackProviders(options.primary, options.configured).filter(id => options.consented.has(id)) : [])];
+    ? fallbackProviders(options.primary, options.configured, options.detailed).filter(id => options.consented.has(id)) : [])];
   let received = false;
   for (const [index, provider] of queue.entries()) {
     if (options.signal.aborted) throw Error("Reply cancelled.");

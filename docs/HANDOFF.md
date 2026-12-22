@@ -86,3 +86,6 @@ Capability help is now grouped by implemented function, dynamic selected-model s
 
 ### Expanded free-only provider review
 Added optional Cloudflare Workers AI and OpenRouter free adapters, with the documented free-plan attestation/model restriction and route price guardrails. Automatic uses ordered Groq → Gemini → Cloudflare → OpenRouter, one attempt each only after a pre-output temporary failure and explicit session consent. Keep existing keys, configure optional additions as described in [free provider setup](PHASE-2-CONVERSATION.md#optional-free-only-fallback-setup-cloudflare-and-openrouter). No deployment or real paid requests.
+
+### Owner report: streaming truncation and continuation
+Repaired aggregate-chunk limit bug in SSE parser; actual live Groq failure still needs retest. Continue response sends bounded question + tail explicitly to the same or separately approved alternate provider and retains incomplete text across continuation errors/cancel. Retry restarts; one saved turn on completion. Automatic Smart prefers Gemini detailed/Groq quick, with configurable Groq-first/manual choices and unchanged free-only gates. See [owner stream report and routing](PHASE-2-CONVERSATION.md#owner-report-groq-stream-stopped-halfway-continue-without-starting-over).

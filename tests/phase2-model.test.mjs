@@ -8,7 +8,7 @@ import { route } from "../worker/index.ts";
 const encoder=new TextEncoder(), env={GROQ_API_KEY:"test-key",GROQ_MODEL:"sample-groq",GEMINI_API_KEY:"test-key-two",GEMINI_MODEL:"sample-gemini"};
 const req = (body, options={}) => new Request("https://example.test/model/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),...options});
 const payload={provider:"groq",messages:[{role:"user",content:"Hello"}]};
-const sse=(...lines)=>new Response(lines.join("\n")+"\n",{headers:{"Content-Type":"text/event-stream"}});
+const sse=(...lines)=>new Response(lines.join("\n\n")+"\n\n",{headers:{"Content-Type":"text/event-stream"}});
 const delta=text=> "data: "+JSON.stringify({choices:[{delta:{content:text}}]});
 
 test("configured providers expose only approved IDs and model names",()=>{
@@ -68,7 +68,7 @@ test("oversized request body rejected before quota or provider access",async()=>
   assert.equal(res.status,400);
 });
 test("SSE stream handles split chunks/Unicode and rejects incomplete/filtered replies",async()=>{
-  const bytes=encoder.encode(delta("🌎 hi")+"\ndata: [DONE]\n");
+  const bytes=encoder.encode(delta("🌎 hi")+"\n\ndata: [DONE]\n\n");
   const stream=new ReadableStream({start(c){for(const byte of bytes)c.enqueue(Uint8Array.of(byte));c.close();}});
   assert.equal(await readModelStream(stream,()=>{}),"🌎 hi");
   await assert.rejects(readModelStream(sse(delta("partial")).body,()=>{}),/incomplete/i);
@@ -77,7 +77,7 @@ test("SSE stream handles split chunks/Unicode and rejects incomplete/filtered re
 test("aborting a stalled stream cancels it; incomplete text is not returned", async()=>{
   let cancelled=false;
   const control=new AbortController();
-  const stream=new ReadableStream({start(c){c.enqueue(encoder.encode(delta("partial")+"\n"));},cancel(){cancelled=true;}});
+  const stream=new ReadableStream({start(c){c.enqueue(encoder.encode(delta("partial")+"\n\n"));},cancel(){cancelled=true;}});
   const reading=readModelStream(stream,()=>control.abort(),control.signal);
   await assert.rejects(reading,/cancelled/i);
   assert.ok(cancelled);
@@ -202,4 +202,57 @@ test("fallback never contacts unconsented providers, stops on partial output, ma
     assert.deepEqual(attempts,["groq"]);
   }
   await assert.rejects(requestWithFallback({...base,consented:new Set(),signal:new AbortController().signal,ask:()=>assert.fail()}),/consent/);
+});
+
+test("SSE accepts one >64KB network chunk containing many bounded events, without losing text",async()=>{
+  const frames=Array.from({length:400},()=> "data: "+JSON.stringify({choices:[{delta:{content:"x",reasoning:"r".repeat(200)}}]})+"\n\n");
+  const raw=frames.join("")+'data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+  assert.ok(encoder.encode(raw).length>64000);
+  assert.equal(await readModelStream(new Response(raw).body,()=>{}),"x".repeat(400));
+});
+test("SSE accepts multiline data and CRLF, bare CR, split UTF8 and boundary fragments",async()=>{
+  const raw=': heartbeat\r\n\r\ndata: {"choices":\r\ndata: [{"delta":{"content":"🌎 hi "}}]}\r\n\r\ndata: {"choices":[{"delta":{"content":"there"}}]}\r\rdata: [DONE]\r\r';
+  const bytes=encoder.encode(raw);
+  const stream=new ReadableStream({start(c){for(const byte of bytes)c.enqueue(Uint8Array.of(byte));c.close();}});
+  assert.equal(await readModelStream(stream,()=>{}),"🌎 hi there");
+});
+test("SSE rejects invalid JSON, oversized single event or residual, while preserving preceding complete event",async()=>{
+  for(const tail of [
+    'data: {broken}\n\n',
+    'data: '+ 'x'.repeat(64001)+'\n\n',
+    'data: '+'x'.repeat(33000)+'\ndata: '+'y'.repeat(33000)+'\n\n',
+    'x'.repeat(64001)
+  ]) {
+    let last="";
+    await assert.rejects(readModelStream(new Response(delta("before")+"\n\n"+tail).body,value=>last=value),/Invalid provider stream/);
+    assert.equal(last,"before");
+  }
+});
+test("continuation sends bounded trailing text and exact overlap is removed without losing leading spaces",async()=>{
+  const {continuationMessages,mergeContinuation}=await import("../src/continuation.ts");
+  const prefix="The original answer starts here. df = pd.read_csv('";
+  const continuation="df = pd.read_csv('file.csv')\nprint(df.head())";
+  assert.equal(mergeContinuation(prefix,continuation),"The original answer starts here. df = pd.read_csv('file.csv')\nprint(df.head())");
+  assert.equal(mergeContinuation("one sentence"," and another"),"one sentence and another");
+  assert.equal(mergeContinuation("one sentence","one sentence"),"one sentence");
+  const messages=continuationMessages("How can I build ML?", "x".repeat(10000)+"ending");
+  assert.equal(messages.length,3);
+  assert.equal(messages[1].content.length,3200);
+  assert.ok(messages[1].content.endsWith("ending"));
+  assert.equal(parseModelRequest({provider:"gemini",messages}).messages.length,3);
+  assert.throws(()=>continuationMessages("hello","gsk_secretverylongcredential"),/credentials/);
+  assert.throws(()=>mergeContinuation("x".repeat(23999),"abc"),/maximum length/);
+  assert.throws(()=>mergeContinuation("Unique introduction for a technical answer. "+"x".repeat(3400),"Unique introduction for a technical answer."),/restarted/);
+});
+test("smart detailed automatic routing can fail back to approved Groq before output",async()=>{
+  const {requestWithFallback,ProviderRequestError}=await import("../src/providerFallback.ts");
+  const seen=[];
+  const result=await requestWithFallback({
+    primary:"gemini",automatic:true,detailed:true,enabled:true,
+    configured:[{id:"groq"},{id:"gemini"},{id:"cloudflare"}],consented:new Set(["groq","gemini","cloudflare"]),signal:new AbortController().signal,
+    ask:async id=>{seen.push(id);if(id==="gemini")throw new ProviderRequestError("temporary",true);return "ok"},
+    onText:()=>{},onFallback:()=>{}
+  });
+  assert.deepEqual(seen,["gemini","groq"]);
+  assert.equal(result.provider,"groq");
 });

@@ -78,3 +78,9 @@
 - User requested Cloudflare Workers AI and OpenRouter free as additional alternatives. Fixed server endpoint, account ID validation and Workers Free attestation + exact GPT-OSS 20B model for Cloudflare; free-router/explicit free slug plus zero-price routing on OpenRouter. No frontend key collection or paid fallback.
 - Refactored session consent and automatic priority selection to ordered bounded chain. Manual, cancellation, partial reply, nonretryable errors and quota remain fail-closed. No live key access.
 - 80/80 automated tests plus Worker/frontend types, production build and full compiled JSDOM screen flow pass. Tested all four ordered mocked provider attempts with one final reply; all real account, live streaming, pricing and device verification remains owner acceptance.
+
+### Owner report: Groq invalid stream, continuation and detailed routing
+- Fixed verified SSE parser defect (aggregate network chunk before line split), added proper per-event/residual bounds and UTF-8/CRLF/multiline framing. No raw provider trace, so actual live symptom requires retest.
+- Added explicit continuation based on original question + bounded last 3,200 characters, exact overlap merge, fresh consent if provider changes, no fallback or persistence until completion. Cancellation preserves continuation partial. Retry starts over.
+- Automatic Smart prioritizes Gemini technical/detailed and Groq conversational via local heuristic, with Groq-first and manual selection retained. No key, deployment or billing changes.
+- 86/86 tests, Worker/frontend types, production build and compiled app smoke pass, including valid large batch, smart routing, continuation cancel/cross-consent and unique combined saved turn. No provider calls or secrets used.
