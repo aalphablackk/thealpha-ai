@@ -1,0 +1,48 @@
+# Engineering handoff
+
+**Updated 22 December 2026** · Branch `main` · Application baseline [98084d3](https://github.com/aalphablackk/thealpha-ai/commit/98084d3daa0860b6b5b9915acbd14f4ea3ec8af6)
+
+## Current state
+
+The Alpha Ai is a Firebase-ready application with six workspaces, a browser assistant and an independent account flow. Source and tests are in the public repository. The owner intends to deploy to a dedicated Firebase Spark project. No production Firebase deployment or project ID is recorded. The previous private ChatGPT-hosted prototype is separate. Its settings and data do not migrate into this app.
+
+The design constraint is zero paid APIs or required billing accounts. Keep the ordinary app usable when AI, microphone permissions or GitHub are unavailable. No Groq, Fish Audio, paid model API, functions backend or file storage setup is required.
+
+## Start here next time
+
+1. Check `git status`, `git branch --show-current` and `git log -5 --oneline`. Keep outstanding work intact. The latest commit may be documentation-only.
+2. Read [worklog](WORKLOG.md), [architecture](ARCHITECTURE.md) and [test results](TESTING.md). Read [Firebase deployment](FIREBASE.md) before changing the live environment.
+3. Run `npm ci`, `npm run check`, then the emulator suite. For the local-only demo, use `npm run dev`. Keep any production credentials outside the project.
+4. If Firebase is still pending, configure the owner's dedicated project and use the two deployment commands in the guide. The public repo name is not proof of the target project ID.
+5. Record what actually ran, the commit, any failures, unresolved checks and the next owner action. Keep production data out of commits.
+
+## What to watch
+
+- The browser demo holds sample data and local edits. A new account intentionally starts empty. There is JSON export but no import or migration wizard.
+- Server rules must ship alongside the frontend. Email verification is offered, while the current rules require a matching signed-in UID. Sign-up is open to visitors once Email/Password is enabled.
+- One listener currently reads all items for the current user. Profile read volume and storage before adding dashboards that issue more queries.
+- A workflow is user-triggered. Time blocks use the local date, cannot cross midnight and can overlap. Timers need an active tab. A browser may throttle alerts in the background.
+- The AI section uses a browser model or WebGPU. A device without either retains local commands. The code does not run scripts, submit applications or modify GitHub.
+- The app supports public repository metadata import. Testing used simulated GitHub responses. Live device AI, speech, real email delivery and Firebase Hosting remain unverified.
+
+## Suggested backlog
+
+| Priority | Change | Acceptance check |
+| --- | --- | --- |
+| First | Complete live acceptance after the owner deploys | Two accounts stay isolated across refresh and on different devices. Record the deployed revision. |
+| Next | Provide backup restoration with a preview | Invalid records are rejected and duplicate IDs cannot overwrite existing items silently. |
+| Next | Improve project grouping and follow-up dates | A project view shows its own milestones and bugs. Overdue applications can be listed without changing their statuses. |
+| Later | Add a quota-conscious archive | Initial reads stay bounded while past weeks remain accessible. |
+| Later | Broaden accessibility and low-memory QA | Keyboard navigation, reduced motion and devices without WebGPU each complete the basic workflows. |
+
+## Handoff template
+
+Copy this block into the next worklog entry.
+
+- Date, branch and baseline SHA
+- User goal and agreed boundaries
+- Changed files, behaviour and migration implications
+- Commands, results and test environment
+- Mocked, skipped and live checks
+- Deployment state and rollback point
+- Remaining risks and next action

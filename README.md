@@ -1,0 +1,55 @@
+# The Alpha Ai
+
+A personal workspace for learning, projects, applications and daily work. Use email and password on Firebase, or try the browser demo without an account. Your own Firebase deployment runs independently of ChatGPT.
+
+[Deploy on Firebase Spark](docs/FIREBASE.md) · [Learn the code](docs/STUDY.md) · [Continue development](docs/HANDOFF.md) · [Test evidence](docs/TESTING.md)
+
+## See it locally
+
+Install Git and Node.js 24. Open a terminal in the parent folder where you want to keep the repository.
+
+```sh
+git clone https://github.com/aalphablackk/thealpha-ai.git
+cd thealpha-ai
+npm ci
+npm run dev
+```
+
+Open the URL Vite prints. Choose **Explore local demo**. In the assistant, send **add topic TypeScript generics**, then open Learning Hub. Choose **Plan task**, enter a time and save. Mark the task complete and check the Performance Tracker.
+
+Local demo data stays in this browser and does not transfer automatically to an account. For real accounts follow [Firebase setup](docs/FIREBASE.md). For local test accounts use [the emulator instructions](docs/TESTING.md).
+
+## Workspaces
+
+| Section | What you can do |
+| --- | --- |
+| 01 Daily Dashboard | Schedule tasks and time blocks, prioritise, move across weeks, search all dates and run a focus timer. |
+| 02 Learning Hub | Track topics, exercises and concepts, save assistant responses as notes and export notes as text. |
+| 03 Project Laboratory | Store specifications, milestones and bugs. Import public GitHub repository details into a draft for review. |
+| 04 Automation Centre | Run repeatable task lists, reuse AI prompts, document API integrations and store or copy scripts. |
+| 05 Career Hub | Keep CV text and portfolio links, track job and freelance applications from saved through interview and offer, and plan follow-ups. |
+| 06 Performance Tracker | Review weekly completions, record target and actual values, compare outcomes and write improvement plans. |
+
+Select a record title or pencil to view the full contents or edit. Delete requires a second click. The account panel exports a JSON copy of all six sections. Store exports privately.
+
+## Assistant
+
+- **Built-in commands** work without any model. Try `daily briefing`, `show tasks`, `complete task 1`, `add bug Fix navigation`, `add job application Graduate engineer`, `summarise this section`, `set a timer for 10 minutes` and `cancel timer`. Check the latest numbers with `show tasks` before completing a task. Commands use today's date even when the calendar displays another date.
+- **Open-ended assistance** is optional. Click the sliders on Alpha assistant or the Local commands label. Choose browser AI on supported devices or load Qwen 2.5 1.5B via WebGPU. Downloads can exceed 1 GB. Review data usage before enabling. Ask Alpha and Draft prompt prepare editable text. Check it before sending.
+- **Voice** uses your browser's microphone recognition and speech synthesis. The microphone fills a draft. Press Send to submit. Use the speaker control to hear answers. Availability varies by browser. Some speech services use an internet connection.
+- **History** stays in this session. Use Save as note for anything you want to keep. Keep the tab open for the timer.
+
+## Cost and boundaries
+
+Designed for Firebase **Spark** with classic Hosting, email/password Authentication and the default Firestore database. There are no paid AI calls, server functions or secret API keys to supply. Public GitHub imports are read-only and rate-limited. Service quotas, device capabilities and connectivity still apply. The app has no automatic paid fallback.
+
+Workflows run on demand. Script records are text. API records document endpoints and do not execute arbitrary requests. AI cannot submit applications, commit code or run background jobs. There is no cloud file upload. See [data flows and design choices](docs/ARCHITECTURE.md).
+
+## Engineering
+
+```sh
+npm run check
+npm audit
+```
+
+The first command runs unit tests, TypeScript and the production build. For the separate Firebase integration suite read [Testing](docs/TESTING.md). Changes and next steps live in the [worklog](docs/WORKLOG.md), [handoff](docs/HANDOFF.md) and [changelog](CHANGELOG.md).
