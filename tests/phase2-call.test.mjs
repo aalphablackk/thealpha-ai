@@ -66,3 +66,52 @@ test("speech chunks preserve words and keep utterances bounded",()=>{
   assert.ok(chunks.every(x=>x.length<=100));
   assert.equal(chunks.join(" "),text);
 });
+
+test("wake checks UK then US; allows US local pack without downloading UK", async () => {
+  let r, lang, installs=0;
+  class R {
+    processLocally=false;
+    static async available({langs,processLocally}) { assert.equal(processLocally,true); return langs[0]==="en-US"?"available":"downloadable"; }
+    static async install(){ installs++; return true; }
+    constructor(){r=this;}
+    start(){this.onstart?.();}
+    abort(){}
+  }
+  const c=new AbortController();
+  await startWakeListener(R,c.signal,l=>lang=l,()=>assert.fail());
+  assert.equal(r.lang,"en-US");
+  assert.equal(r.processLocally,true);
+  assert.equal(installs,0);
+  r.onresult({results:[Object.assign([{transcript:"Hey Alpha"}],{isFinal:true})]});
+  assert.equal(lang,"en-US");
+});
+test("downloadable pack needs explicit installation, download does not start recognition", async () => {
+  const {installWakePack, WakeSetupError}=await import("../src/wakeWord.ts");
+  let installed=false, starts=0, installs=0;
+  class R {
+    processLocally=false;
+    static async available(){return installed?"available":"downloadable";}
+    static async install({langs}){assert.deepEqual(langs,["en-GB"]); installs++; installed=true; return true;}
+    start(){starts++;}
+  }
+  await assert.rejects(startWakeListener(R,new AbortController().signal,()=>assert.fail(),()=>assert.fail()), e=>e instanceof WakeSetupError && e.installLanguage==="en-GB");
+  assert.equal(installs,0);
+  await installWakePack(R,"en-GB");
+  assert.equal(installs,1);
+  assert.equal(starts,0);
+});
+test("wake permission and recognizer errors explain why listener stopped", async () => {
+  let r, reason;
+  class R {
+    processLocally=false;
+    static async available(){return "available";}
+    constructor(){r=this;}
+    start(){}
+    abort(){this.onend?.();}
+  }
+  await startWakeListener(R,new AbortController().signal,()=>assert.fail(),msg=>reason=msg);
+  r.onerror({error:"not-allowed"});
+  assert.match(reason,/permission denied/i);
+  r.onend();
+  assert.match(reason,/permission denied/i);
+});

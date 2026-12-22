@@ -1237,3 +1237,5 @@ pre {
   .conversation .row { min-height: 28px; }
   .conversation .call-controls { margin-block: 2px; }
 }
+
+.idle-call-controls .wake-status { flex-basis: 100%; text-align: center; color: var(--text); overflow-wrap: anywhere; }

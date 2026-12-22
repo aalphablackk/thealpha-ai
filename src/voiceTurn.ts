@@ -13,7 +13,8 @@ export type Recognition = {
   onresult: ((event: { results: ArrayLike<SpeechResult> }) => void) | null;
   onspeechstart: (() => void) | null;
   onspeechend: (() => void) | null;
-  onerror: (() => void) | null;
+  onstart?: (() => void) | null;
+  onerror: ((event?: {error?: string}) => void) | null;
   onend: (() => void) | null;
 };
 export function createVoiceTurn(
@@ -25,6 +26,7 @@ export function createVoiceTurn(
     error(): void;
   },
   silenceMs = SILENCE_MS,
+  language = "en-GB",
 ) {
   let active = true, stopping = false, finalText = "", preview = "";
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +51,7 @@ export function createVoiceTurn(
       try { recognition.stop(); } catch { finish("error"); callbacks.error(); }
     }, silenceMs);
   }
-  recognition.lang = "en-GB";
+  recognition.lang = language;
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.onresult = ({ results }) => {

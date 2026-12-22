@@ -94,6 +94,7 @@ class Recognition {
   }
   start() {
     recognitions.push(this);
+    this.onstart?.();
   }
   stop() {
     this.onend?.();
@@ -471,6 +472,27 @@ assert.ok(
     r.messages.some((m) => m.content.includes("not a wake phrase")),
   ),
 );
+// Wake setup failure is persistent, and installation never opens a microphone.
+let installed = false, installCount = 0;
+Recognition.available = async () => installed ? "available" : "downloadable";
+Recognition.install = async () => { installCount++; installed = true; return true; };
+click("Enable wake phrase");
+await until(() => button("Install local language pack"), "explicit pack installation control");
+assert.match(w.document.querySelector(".wake-status").textContent, /language pack is needed/);
+assert.equal(recognitions.length, 9);
+assert.equal(installCount, 0);
+click("Install local language pack");
+await until(() => confirmation(), "language pack download confirmation");
+confirmButton("Install pack").click();
+await until(() => w.document.querySelector(".wake-status")?.textContent.includes("installed. Click"), "pack ready without microphone");
+assert.equal(installCount, 1);
+assert.equal(recognitions.length, 9);
+click("Enable wake phrase");
+await until(() => recognitions.length === 10, "wake after separate opt-in");
+recognitions[9].onerror({error:"not-allowed"});
+await until(() => w.document.querySelector(".wake-status")?.textContent.includes("permission denied"), "persistent wake error");
+assert.ok(button("Enable wake phrase"));
+assert.equal(recognitions.length, 10);
 // Clear history is destructive only after explicit approval. Escape and Cancel
 // preserve the completed turns and restore keyboard focus to the trigger.
 const initial = w.localStorage.getItem(chatKey);

@@ -23,7 +23,7 @@ import {
 import Core from "./Core";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
-import { createVoiceTurn } from "./voiceTurn";
+import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
 import { createCallLifecycle } from "./callLifecycle";
 import {
   callShareIntent,
@@ -36,7 +36,7 @@ import { createInterruptionSession } from "./voiceActivity";
 import { recentTurns, type ChatTurn } from "./chatHistory";
 import { useConfirmation } from "./useConfirmation";
 import { speechChunks } from "./speechChunks";
-import { startWakeListener, type RecognitionConstructor } from "./wakeWord";
+import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, type RecognitionConstructor } from "./wakeWord";
 import {
   askProvider,
   getProviders,
@@ -152,11 +152,14 @@ export default function Assistant({
   const keepCallAfterCancel = useRef(false);
   const interruptedQuestion = useRef("");
   const [wake, setWake] = useState(false);
+  const [wakeStatus, setWakeStatus] = useState("");
+  const [wakePack, setWakePack] = useState<WakeLanguage | undefined>();
+  const [wakeInstalling, setWakeInstalling] = useState(false);
   const speechGeneration = useRef(0);
   const modelRequest = useRef<AbortController | null>(null);
   const restartAfterInterrupt = useRef(false);
   const wakeRequest = useRef<AbortController | null>(null);
-  const localCall = useRef(false);
+  const localCall = useRef<WakeLanguage | undefined>(undefined);
   const listenLatest = useRef<() => void>(() => {});
   const callLifeRef = useRef<ReturnType<typeof createCallLifecycle> | null>(
     null,
@@ -227,6 +230,7 @@ export default function Assistant({
     wakeRequest.current = null;
     current?.abort();
     setWake(false);
+    if (current) setWakeStatus("Wake detection is off. Enable it again when ready.");
   }
   function stopBarge() {
     bargeControl.current?.abort();
@@ -474,7 +478,11 @@ export default function Assistant({
         document.hidden &&
         (callLife.isActive() || wakeRequest.current || voiceTurn.current)
       )
-        endCall("Call ended because this page is no longer visible.");
+        {
+          const wasWake = !!wakeRequest.current;
+          endCall("Call ended because this page is no longer visible.");
+          if (wasWake) setWakeStatus("Wake detection stopped because the page is no longer visible. Enable it again when ready.");
+        }
     };
     document.addEventListener("visibilitychange", hidden);
     return () => {
@@ -854,7 +862,7 @@ export default function Assistant({
               : "Voice input interrupted. Check your microphone or edit the draft.",
           );
         },
-      });
+      }, SILENCE_MS, localCall.current && privateTurn ? localCall.current : "en-GB");
       voiceTurn.current = turn;
       listen(true);
       tip(
@@ -904,7 +912,7 @@ export default function Assistant({
       }
     }
   }
-  function beginCall(fromWake = false) {
+  function beginCall(fromWake?: WakeLanguage) {
     if (
       busy ||
       inFlight.current ||
@@ -1047,52 +1055,73 @@ export default function Assistant({
   async function toggleWake() {
     if (wakeRequest.current) {
       stopWake();
-      tip("Wake phrase disabled.");
+      setWakeStatus("Wake phrase disabled.");
       return;
     }
-    if (busy || mic || talk || call || draft.trim() || document.hidden) {
-      tip(
-        "Finish the current action and clear your draft before enabling the wake phrase.",
-      );
+    if (busy || mic || talk || call || draft.trim() || document.hidden || wakeInstalling) {
+      setWakeStatus("Finish the current action and clear your draft before enabling wake detection.");
       return;
     }
-    const w = window as Win,
-      R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    const w = window as Win, R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    setWakePack(undefined);
     if (!R) {
-      tip("On-device wake detection is unavailable in this browser.");
+      setWakeStatus("This browser does not support on-device wake recognition. Use Start voice call instead.");
       return;
     }
     const control = new AbortController();
     wakeRequest.current = control;
     setWake(true);
-    tip("Checking local wake recognition…");
+    setWakeStatus("Checking installed on-device English speech packs…");
     try {
-      await startWakeListener(
-        R,
-        control.signal,
-        () => {
-          if (control.signal.aborted || document.hidden || !mounted.current)
-            return;
+      await startWakeListener(R, control.signal,
+        (lang) => {
+          if (control.signal.aborted || document.hidden || !mounted.current) return;
           stopWake();
-          tip("Wake phrase heard. Starting a local speech call…");
-          beginCall(true);
+          setWakeStatus("Wake phrase heard. Starting local speech call.");
+          beginCall(lang);
         },
-        () => {
+        (reason) => {
           if (control.signal.aborted || !mounted.current) return;
           stopWake();
-          tip("Wake listening ended. Re-enable it when ready.");
+          setWakeStatus(reason);
+        },
+        (lang) => {
+          if (!control.signal.aborted && mounted.current)
+            setWakeStatus("Local wake listening active (" + lang + "). Say “Hi, TheAlpha”. Visible page only.");
         },
       );
-      if (
-        !control.signal.aborted &&
-        mounted.current &&
-        wakeRequest.current === control
-      )
-        tip("Wake listening is on-device. Say “Hi, TheAlpha” to start a call.");
-    } catch (e) {
+      if (!control.signal.aborted && mounted.current && wakeRequest.current === control)
+        setWakeStatus(previous => previous.startsWith("Local wake listening active") ? previous : "Starting local wake listening. Allow microphone permission if prompted.");
+    } catch (error) {
       if (control.signal.aborted || !mounted.current) return;
       stopWake();
-      tip((e as Error).message);
+      setWakePack(error instanceof WakeSetupError ? error.installLanguage : undefined);
+      setWakeStatus(error instanceof WakeSetupError ? error.message : "Could not check local speech support. Check browser permissions and use Start voice call if needed.");
+    }
+  }
+  async function installLocalWakePack() {
+    const w = window as Win, R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    const lang = wakePack;
+    if (!R || !lang || wakeInstalling || document.hidden) return;
+    const accepted = await confirmation.ask({
+      title: "Install local speech language pack?",
+      description: "Your browser may download language data. Download size depends on the browser; Wi-Fi is recommended. This does not enable the microphone.",
+      confirmLabel: "Install pack",
+      focusFallback: startCallButton.current,
+    });
+    if (!accepted || !mounted.current || document.hidden) return;
+    setWakeInstalling(true);
+    setWakeStatus("Installing the browser’s local language pack…");
+    try {
+      await installWakePack(R, lang);
+      if (!mounted.current) return;
+      setWakePack(undefined);
+      setWakeStatus("Local language pack installed. Click Enable wake phrase to allow listening.");
+    } catch (error) {
+      if (mounted.current)
+        setWakeStatus(error instanceof WakeSetupError ? error.message : "The browser could not install its local language pack.");
+    } finally {
+      if (mounted.current) setWakeInstalling(false);
     }
   }
   const last = messages.at(-1);
@@ -1263,18 +1292,19 @@ export default function Assistant({
           <button
             type="button"
             className="secondary"
-            disabled={!wake && (busy || mic || talk || !!draft.trim())}
+            disabled={!wake && (busy || mic || talk || !!draft.trim() || wakeInstalling)}
             aria-pressed={wake}
             onClick={() => void toggleWake()}
           >
             <AudioLines />
             {wake ? "Disable wake phrase" : "Enable wake phrase"}
           </button>
-          {wake && (
-            <small role="status">
-              Local wake listener enabled · Visible page only.
-            </small>
+          {wakePack && !wake && (
+            <button type="button" className="secondary" disabled={wakeInstalling || busy || mic || talk} onClick={() => void installLocalWakePack()}>
+              {wakeInstalling ? "Installing pack…" : "Install local language pack"}
+            </button>
           )}
+          {wakeStatus && <small className="wake-status" role="status">{wakeStatus}</small>}
         </div>
       )}
       {chatHome && !call && !wake && (
@@ -1484,7 +1514,7 @@ export default function Assistant({
             while its indicator is active; manual Interrupt and speak remains
             available. Use headphones and browser echo cancellation. Wake mode
             is optional, local only, and requires an installed on-device English
-            (UK) language pack. It never activates in the background.
+            (UK or US) language pack. It never activates in the background.
           </p>
           <button className="link" onClick={() => show(false)}>
             Back to chat
