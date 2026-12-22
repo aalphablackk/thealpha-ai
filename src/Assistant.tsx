@@ -35,8 +35,8 @@ import {
   retainCallTurn,
 } from "./callConversation";
 import { preferredVoice } from "./voicePreference";
-import { resolveProvider } from "./providerPreference";
-import { eligibleFallback } from "./providerFallback";
+import { resolveProvider, fallbackProviders } from "./providerPreference";
+import { requestWithFallback } from "./providerFallback";
 import { createInterruptionSession } from "./voiceActivity";
 import { recentTurns, type ChatTurn } from "./chatHistory";
 import { useConfirmation } from "./useConfirmation";
@@ -118,6 +118,9 @@ export default function Assistant({
   );
   const [providerChoice, setProviderChoice] = useState(() => localStorage.getItem("provider." + uid) ?? "auto");
   const provider = resolveProvider(providerChoice, providers);
+  const fallbackIds = fallbackProviders(provider, providers);
+  const providerName = (id:string) => providers.find(p => p.id === id)?.name ?? id;
+  const fallbackNames = fallbackIds.map(providerName).join(", ");
   const consented = useRef(new Set<string>());
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   function selectProvider(choice: string) {
@@ -128,7 +131,8 @@ export default function Assistant({
     const selected = providers.find(p => p.id === id);
     return confirmation.ask({
       title: "Connect " + (selected?.name ?? "cloud provider") + "?",
-      description: "Your question and up to six recent conversation turns (including private voice-call context during an active call) will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. No other provider is used without confirmation.",
+      description: "Your question and up to six recent conversation turns (including private voice-call context during an active call) will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. No other provider is used without confirmation."
+        + (id === "cloudflare" ? " Confirm your account remains on Workers Free; Alpha cannot verify your plan." : id === "openrouter" ? " Only free routes are allowed. The router may send content to an upstream model provider under its privacy terms." : ""),
       confirmLabel: "Connect provider",
       focusFallback: settingsButton.current,
     }, trigger);
@@ -688,28 +692,21 @@ export default function Assistant({
               },
             ]
           : history;
-        let receivedToken = false;
         const payload = modelHistory(context, q);
-        const onText = (text: string) => {
-          if (text.length) receivedToken = true;
-          if (!privateVoice && mounted.current && !request.signal.aborted) {
-            received = text;
-            setPartial({ q, a: text });
-          }
-        };
-        try {
-          a = await askProvider(backend, provider, payload, onText, request.signal);
-          if (mounted.current) tip("Reply from " + (providers.find(p => p.id === provider)?.name || provider) + ".");
-        } catch (error) {
-          if (!eligibleFallback({
-            automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: provider,
-            configured: providers, consented: consented.current, received: receivedToken,
-            aborted: request.signal.aborted || !mounted.current, error,
-          })) throw error;
-          tip("Groq temporarily unavailable. Trying approved Gemini once…");
-          a = await askProvider(backend, "gemini", payload, onText, request.signal);
-          if (mounted.current) tip("Reply from Gemini (Groq temporarily unavailable).");
-        }
+        const result = await requestWithFallback({
+          automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: provider,
+          configured: providers, consented: consented.current, signal: request.signal,
+          ask: (id, onText) => askProvider(backend, id, payload, onText, request.signal),
+          onText: (text) => {
+            if (!privateVoice && mounted.current && !request.signal.aborted) {
+              received = text;
+              setPartial({ q, a: text });
+            }
+          },
+          onFallback: (previous, next) => tip(providerName(previous) + " temporarily unavailable. Trying approved " + providerName(next) + "…"),
+        });
+        a = result.answer;
+        if (mounted.current) tip("Reply from " + providerName(result.provider) + (result.usedFallback ? " (automatic fallback)." : "."));
         if (request.signal.aborted || !mounted.current)
           throw Error("Reply cancelled.");
       } else if (engine) {
@@ -1426,7 +1423,7 @@ export default function Assistant({
                 }
               }}
             >
-              <option value="auto">Automatic (Groq when configured)</option>
+              <option value="auto">Automatic (Groq first, then configured providers)</option>
               <option value="">None (local only)</option>
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1436,27 +1433,27 @@ export default function Assistant({
             </select>
           </label>
           <small role="status">{providerStatus}</small>
-          {providerChoice === "auto" && provider === "groq" && providers.some(p => p.id === "gemini") && (
+          {providerChoice === "auto" && fallbackIds.length > 0 && (
             <label>
               <input type="checkbox" checked={fallbackEnabled} disabled={busy}
                 onChange={async (event) => {
                   if (!event.currentTarget.checked) {
                     setFallbackEnabled(false);
-                    consented.current.delete("gemini");
+                    fallbackIds.forEach(id => consented.current.delete(id));
                     return;
                   }
                   const trigger = event.currentTarget;
                   const accepted = await confirmation.ask({
-                    title: "Allow Gemini fallback this session?",
-                    description: "Only if Groq has a temporary upstream error or rate limit before sending any answer, Alpha may send the same question and bounded conversation context to configured Gemini once. Both attempts count toward the request budget. Free limits depend on each provider and their billing settings. No other fallback is used.",
-                    confirmLabel: "Allow Gemini fallback",
+                    title: "Allow approved provider fallback this session?",
+                    description: "If " + providerName(provider) + " temporarily fails before providing output, Alpha may send the same question and bounded conversation context to these configured providers in order: " + fallbackNames + ". One attempt per provider. Every attempt uses the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
+                    confirmLabel: "Allow provider fallback",
                     focusFallback: settingsButton.current,
                   }, trigger);
                   if (!accepted || !mounted.current || inFlight.current) return;
-                  consented.current.add("gemini");
+                  fallbackIds.forEach(id => consented.current.add(id));
                   setFallbackEnabled(true);
                 }} />
-              Use Gemini for temporary Groq failures (this session)
+              Use approved fallback providers (this session): {fallbackNames}
             </label>
           )}
           <button

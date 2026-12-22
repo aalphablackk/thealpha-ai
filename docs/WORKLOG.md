@@ -73,3 +73,8 @@
 - Wake capability probes command-quality local UK/US packs, with clearer unsupported notice, explicit installation and no remote standby fallback. Actual wake compatibility remains device-dependent.
 - Verification: 76 automated tests passed; Worker and frontend type checks and Vite production build passed. Compiled JSDOM UI smoke passed with mocked providers and devices, including Markdown semantic output, unsafe link/image/HTML removal, partial length recovery, and approved Groq-to-Gemini fallback. Live device/provider acceptance remains pending.
 - Owner requested a structured “What can you do?” reply. Added a local dynamic Markdown catalogue and concise spoken answer; a greeting no longer needs a model call. Common Markdown decorations are stripped for reading aloud.
+
+### Expanded free-only model fallback
+- User requested Cloudflare Workers AI and OpenRouter free as additional alternatives. Fixed server endpoint, account ID validation and Workers Free attestation + exact GPT-OSS 20B model for Cloudflare; free-router/explicit free slug plus zero-price routing on OpenRouter. No frontend key collection or paid fallback.
+- Refactored session consent and automatic priority selection to ordered bounded chain. Manual, cancellation, partial reply, nonretryable errors and quota remain fail-closed. No live key access.
+- 80/80 automated tests plus Worker/frontend types, production build and full compiled JSDOM screen flow pass. Tested all four ordered mocked provider attempts with one final reply; all real account, live streaming, pricing and device verification remains owner acceptance.

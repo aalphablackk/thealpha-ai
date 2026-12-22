@@ -16,10 +16,12 @@ test("automatic voice uses documented female English voices over male default, p
   assert.equal(preferredVoice(voices,"d").voiceURI,"d");
   assert.equal(preferredVoice([voices[0],voices[4]],"").voiceURI,"d");
 });
-test("automatic defaults to configured Groq, never another provider, explicit selection or local only respected", () => {
+test("automatic chooses Groq then first configured provider, explicit selection or local only respected", () => {
   const options=[{id:"groq"},{id:"gemini"}];
   assert.equal(resolveProvider("auto",options),"groq");
-  assert.equal(resolveProvider("auto",options.slice(1)),"");
+  assert.equal(resolveProvider("auto",options.slice(1)),"gemini");
+  assert.equal(resolveProvider("auto",[{id:"openrouter"},{id:"cloudflare"}]),"cloudflare");
+  assert.equal(resolveProvider("auto",[]),"");
   assert.equal(resolveProvider("gemini",options),"gemini");
   assert.equal(resolveProvider("",options),"");
   assert.equal(resolveProvider("gemini",options.slice(0,1)),"");

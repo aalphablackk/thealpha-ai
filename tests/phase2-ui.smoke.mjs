@@ -183,11 +183,13 @@ w.fetch = async (url, init = {}) => {
     return Response.json([
       { id: "groq", name: "Groq", model: "test-model" },
       { id: "gemini", name: "Gemini", model: "test-model-two" },
+      { id: "cloudflare", name: "Cloudflare Workers AI", model: "@cf/openai/gpt-oss-20b" },
+      { id: "openrouter", name: "OpenRouter (free)", model: "openrouter/free" },
     ]);
   if (url === "/__alpha/model/chat") {
     const body = JSON.parse(init.body);
     requests.push(body);
-    if (responseMode === "rate-limit" && body.provider === "groq")
+    if (responseMode === "rate-limit" && body.provider !== "openrouter")
       return Response.json({error:"Provider quota reached.",retryable:true},{status:429});
     if (responseMode === "length")
       return new Response('data: {"choices":[{"delta":{"content":"Incomplete example"}}]}\ndata: {"choices":[{"finish_reason":"length"}]}\ndata: [DONE]\n');
@@ -379,7 +381,7 @@ click("AI model settings");
 const fallbackToggle=await until(()=>w.document.querySelector('input[type="checkbox"]'),"fallback toggle");
 fallbackToggle.click();
 await until(()=>confirmation(),"fallback approval");
-confirmButton("Allow Gemini fallback").click();
+confirmButton("Allow provider fallback").click();
 await closeConfirmation();
 await until(()=>fallbackToggle.checked,"Gemini session consent");
 click("Back to chat");
@@ -389,8 +391,8 @@ await until(()=>!button("Send").disabled,"fallback draft ready");
 const beforeFallback=requests.length;
 click("Send");
 await until(()=>countNow()===beforeMarkdown+3 && input().value==="", "fallback answered");
-assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini"]);
-assert.match(w.document.querySelector(".assistant .hint").textContent,/Reply from Gemini/);
+assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini","cloudflare","openrouter"]);
+assert.match(w.document.querySelector(".assistant .hint").textContent,/Reply from OpenRouter/);
 responseMode="default";
 
 type("Explain mango trees");
@@ -636,6 +638,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety and incomplete retry, consented Gemini fallback, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety and incomplete retry, consented ordered provider fallback, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();

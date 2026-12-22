@@ -128,11 +128,78 @@ test("gateway distinguishes temporary upstream failures from local budget and ba
   const budget=await modelChat(req(payload),env,async()=>false,async()=>assert.fail("upstream"));
   assert.equal((await budget.json()).retryable,false);
 });
-test("only automatic consented Gemini fallback before any Groq token and only temporary upstream errors", async () => {
-  const {eligibleFallback,ProviderRequestError}=await import("../src/providerFallback.ts");
-  const base={automatic:true,enabled:true,primary:"groq",configured:[{id:"groq"},{id:"gemini"}],consented:new Set(["gemini"]),received:false,aborted:false,error:new ProviderRequestError("temporary",true)};
-  assert.equal(eligibleFallback(base),true);
-  for (const change of [{automatic:false},{enabled:false},{primary:"gemini"},{configured:[{id:"groq"}]},{consented:new Set()},{received:true},{aborted:true},{error:new Error("length")},{error:new ProviderRequestError("not retryable",false)}]) {
-    assert.equal(eligibleFallback({...base,...change}),false);
+const newEnv={
+  ...env,CLOUDFLARE_ACCOUNT_ID:"0123456789abcdef0123456789abcdef",CLOUDFLARE_API_TOKEN:"sandbox-token",
+  CLOUDFLARE_MODEL:"@cf/openai/gpt-oss-20b",CLOUDFLARE_FREE_PLAN_CONFIRMED:"true",
+  OPENROUTER_API_KEY:"sandbox-router-key",OPENROUTER_MODEL:"openrouter/free"
+};
+test("new free-only adapters require explicit plan attestation, exact allowlisted Cloudflare model and free router slug",()=>{
+  assert.deepEqual(configuredProviders(newEnv).map(x=>x.id),["groq","gemini","cloudflare","openrouter"]);
+  for(const bad of [
+    {CLOUDFLARE_FREE_PLAN_CONFIRMED:"false"},
+    {CLOUDFLARE_ACCOUNT_ID:"../evil"},
+    {CLOUDFLARE_MODEL:"@cf/zai-org/glm-5.3"},
+    {CLOUDFLARE_API_TOKEN:""},
+  ]) assert.ok(!configuredProviders({...newEnv,...bad}).some(x=>x.id==="cloudflare"));
+  for(const model of ["openrouter/auto","openai/gpt-5","openrouter/free:paid","https://bad.com"]) {
+    assert.ok(!configuredProviders({...newEnv,OPENROUTER_MODEL:model}).some(x=>x.id==="openrouter"));
   }
+  assert.ok(configuredProviders({...newEnv,OPENROUTER_MODEL:"example/example:free"}).some(x=>x.id==="openrouter"));
+});
+test("free adapters reject unsafe config before quota and network",async()=>{
+  for(const [provider,change] of [["cloudflare",{CLOUDFLARE_FREE_PLAN_CONFIRMED:"false"}],["openrouter",{OPENROUTER_MODEL:"paid/model"}]]) {
+    const denied=await modelChat(req({...payload,provider}),{...newEnv,...change},async()=>assert.fail("quota"),async()=>assert.fail("network"));
+    assert.equal(denied.status,503);
+    assert.equal((await denied.json()).retryable,false);
+  }
+});
+test("free-only provider requests use fixed official endpoints, server keys and zero price ceilings",async()=>{
+  for(const provider of ["cloudflare","openrouter"]) {
+    const response=await modelChat(req({...payload,provider}),newEnv,async()=>true,async(url,init)=>{
+      assert.equal(url,provider==="cloudflare"?"https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions");
+      assert.equal(init.headers.Authorization,provider==="cloudflare"?"Bearer sandbox-token":"Bearer sandbox-router-key");
+      assert.equal(init.redirect,"error");
+      const body=JSON.parse(init.body);
+      assert.equal(body.model,provider==="cloudflare"?"@cf/openai/gpt-oss-20b":"openrouter/free");
+      assert.equal(body.max_tokens,4096);
+      assert.equal(body.stream,true);
+      if(provider==="openrouter")assert.deepEqual(body.provider,{max_price:{prompt:0,completion:0,request:0,image:0},require_parameters:true});
+      return sse(delta("Free answer"), 'data: {"choices":[{"finish_reason":"stop"}]}', "data: [DONE]");
+    });
+    assert.equal(response.status,200);
+    assert.equal(await readModelStream(response.body,()=>{}),"Free answer");
+  }
+});
+test("automatic fallback uses each approved configured provider once in stable order",async()=>{
+  const {requestWithFallback,ProviderRequestError}=await import("../src/providerFallback.ts");
+  const ids=["groq","gemini","cloudflare","openrouter"], attempted=[], notified=[];
+  const result=await requestWithFallback({
+    automatic:true,enabled:true,primary:"groq",configured:[...ids].reverse().map(id=>({id})),
+    consented:new Set(ids),signal:new AbortController().signal,
+    ask:async(id,onText)=>{attempted.push(id);if(id!=="openrouter")throw new ProviderRequestError("temporary",true);onText("Answer");return "Answer";},
+    onText:text=>assert.equal(text,"Answer"),onFallback:(previous,next)=>notified.push([previous,next])
+  });
+  assert.deepEqual(attempted,ids);
+  assert.deepEqual(notified,[["groq","gemini"],["gemini","cloudflare"],["cloudflare","openrouter"]]);
+  assert.deepEqual(result,{answer:"Answer",provider:"openrouter",usedFallback:true});
+});
+test("fallback never contacts unconsented providers, stops on partial output, manual choice, budget/auth errors or cancellation",async()=>{
+  const {requestWithFallback,ProviderRequestError}=await import("../src/providerFallback.ts");
+  const ids=["groq","gemini","cloudflare","openrouter"], attempts=[], controller=new AbortController();
+  const base={automatic:true,enabled:true,primary:"groq",configured:ids.map(id=>({id})),
+    consented:new Set(["groq","cloudflare"]),signal:controller.signal,onText:()=>{},onFallback:()=>{},
+    ask:async(id)=>{attempts.push(id);if(id==="groq")throw new ProviderRequestError("temporary",true);return "ok"}
+  };
+  assert.equal((await requestWithFallback(base)).provider,"cloudflare");
+  assert.deepEqual(attempts,["groq","cloudflare"]);
+  for(const change of [
+    {automatic:false},{enabled:false},{consented:new Set(["groq"])},
+    {ask:async(id,onText)=>{attempts.push(id);onText("partial");throw new ProviderRequestError("temporary",true)}},
+    {ask:async(id)=>{attempts.push(id);throw new ProviderRequestError("budget",false)}},
+    {ask:async(id)=>{attempts.push(id);controller.abort();throw new ProviderRequestError("temporary",true)}},
+  ]) {
+    attempts.length=0;await assert.rejects(requestWithFallback({...base,...change}));
+    assert.deepEqual(attempts,["groq"]);
+  }
+  await assert.rejects(requestWithFallback({...base,consented:new Set(),signal:new AbortController().signal,ask:()=>assert.fail()}),/consent/);
 });
