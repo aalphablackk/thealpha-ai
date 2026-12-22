@@ -34,7 +34,7 @@ Task workflows split up to 40 lines into separate tasks in one batch. Re-running
 
 ## Job searches and input modes
 
-`src/conversation.ts` recognises career requests and determines when to speak. The microphone fills a reviewable draft. Editing resets the voice flag. The reply mode is stored under `reply.{uid}`. The app always renders text. Ask and Discuss can prepare prompts for local inference. Board content is untrusted and never rendered as HTML or executed.
+`src/conversation.ts` recognises career requests and determines when to speak. The microphone starts an explicit, single browser recognition turn. src/voiceTurn.ts buffers interim/final speech and requests recognition stop after a short pause; only a finalized, non-cancelled transcript auto-submits once. Editing cancels recognition and resets the voice flag. src/timerAlert.ts primes Web Audio on user interaction and plays a short expiration chime independently of reply mode; the visual alert remains if sound is blocked. The reply mode is stored under `reply.{uid}`. The app always renders text. Ask and Discuss can prepare prompts for local inference. Board content is untrusted and never rendered as HTML or executed.
 
 `src/career/search.ts` shares validation, time-zone conversion, feed normalisation and ranking between the frontend and Worker. `useCareer.ts` runs at workspace level so local checks work in all six areas. `CareerPanel.tsx` owns the questions, result links and tracker drafts. The save path reuses the existing Job application editor, item rules and owner path.
 

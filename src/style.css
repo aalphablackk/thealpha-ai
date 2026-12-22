@@ -1046,9 +1046,13 @@ pre {
 }
 .conversation .replyMode select { width: auto; padding: 6px 9px; font-size: 12px; }
 .conversation .orb { width: min(180px, 28vw); margin: auto auto 0; opacity: .92; }
+.conversation .orb.small { width: clamp(72px, 12dvh, 108px); flex: none; margin: 8px auto 0; }
 .conversation .state { align-self: center; }
 .conversation h2 { font-size: clamp(25px, 4vw, 38px); margin: 12px 0 5px; }
-.conversation .answers { flex: 1; max-height: 58dvh; min-height: 160px; max-width: 100%; padding: 10px 6px 14px; }
+.conversation .answers { flex: 1; max-height: min(58dvh, max(120px, calc(100dvh - 350px))); min-height: 120px; max-width: 100%; padding: 10px 6px 14px; }
+.conversation .answers { scrollbar-width: none; }
+.conversation .answers::-webkit-scrollbar { display: none; }
+.conversation .answers:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .conversation .answers section { border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .conversation .answers .user-message {
   display: block; margin: 16px 0 6px auto; padding: 13px 17px;
@@ -1066,7 +1070,7 @@ pre {
 @media (max-width: 810px) {
   .chat-home .chat-layout { padding: 12px 0 0; }
   .conversation { min-height: calc(100dvh - 100px); padding: 8px 6px; }
-  .conversation .answers { max-height: 55dvh; }
+  .conversation .answers { max-height: min(55dvh, max(120px, calc(100dvh - 320px))); }
   .conversation .orb { width: 136px; margin-top: 30px; }
   .conversation .ask { bottom: 6px; }
 }

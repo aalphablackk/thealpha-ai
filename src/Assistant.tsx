@@ -19,6 +19,8 @@ import {
 import Core from "./Core";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
+import { createVoiceTurn, type Recognition } from "./voiceTurn";
+import { createTimerAlert } from "./timerAlert";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
 import {
@@ -32,17 +34,9 @@ import {
   prompts,
   kinds,
 } from "./model";
-type Rec = {
-  start: () => void;
-  abort: () => void;
-  lang: string;
-  onresult: (e: { results: { transcript: string }[][] }) => void;
-  onerror: () => void;
-  onend: () => void;
-};
 type Win = Window & {
-  SpeechRecognition?: new () => Rec;
-  webkitSpeechRecognition?: new () => Rec;
+  SpeechRecognition?: new () => Recognition;
+  webkitSpeechRecognition?: new () => Recognition;
 };
 export default function Assistant({
   backend,
@@ -86,14 +80,18 @@ export default function Assistant({
       Number(localStorage.getItem("timer." + uid) || 0),
     );
   const spokenDraft = useRef("");
-  const recognition = useRef<Rec | null>(null),
+  const voiceTurn = useRef<ReturnType<typeof createVoiceTurn> | null>(null),
+    timerAlert = useRef(createTimerAlert()),
+    lastAlert = useRef(0),
+    inFlight = useRef(false),
     llm = useRef<Engine | null>(null),
     mounted = useRef(true);
   function stop() {
     window.speechSynthesis?.cancel();
     speaking(false);
-    recognition.current?.abort();
-    recognition.current = null;
+    const turn = voiceTurn.current;
+    voiceTurn.current = null;
+    turn?.cancel();
     listen(false);
   }
   function say(answer: string) {
@@ -125,6 +123,7 @@ export default function Assistant({
       mounted.current = false;
       stop();
       llm.current?.close();
+      timerAlert.current.close();
     },
     [],
   );
@@ -133,14 +132,26 @@ export default function Assistant({
     if (!end) return;
     const tick = setInterval(() => {
       time(Date.now());
-      if (Date.now() >= end) {
+      if (Date.now() >= end && lastAlert.current !== end) {
+        lastAlert.current = end;
         setEnd(0);
-        tip("Time’s up.");
-        if (mode === "voice") say("Time’s up.");
+        const sounded = timerAlert.current.play();
+        tip(sounded ? "Time’s up." : "Time’s up. Sound may be blocked by your browser.");
       }
     }, 500);
     return () => clearInterval(tick);
-  }, [end, mode, uid]);
+  }, [end, uid]);
+  useEffect(() => {
+    if (!end) return;
+    // Restored timers need a fresh gesture if the browser suspended audio.
+    const prime = () => timerAlert.current.prime();
+    window.addEventListener("pointerdown", prime);
+    window.addEventListener("keydown", prime);
+    return () => {
+      window.removeEventListener("pointerdown", prime);
+      window.removeEventListener("keydown", prime);
+    };
+  }, [end]);
   async function enable(native: boolean) {
     wait(true);
     tip("Preparing model…");
@@ -162,11 +173,13 @@ export default function Assistant({
   }
   async function ask(value: string, spoken = false) {
     const q = value.trim();
-    if (!q || busy) return;
+    if (!q || busy || inFlight.current) return;
     if (hasKey(q)) {
       tip("Remove credentials before asking.");
       return;
     }
+    timerAlert.current.prime();
+    inFlight.current = true;
     stop();
     tip("");
     wait(true);
@@ -242,11 +255,15 @@ export default function Assistant({
     } catch (e) {
       tip((e as Error).message);
     } finally {
+      inFlight.current = false;
       wait(false);
     }
   }
+  const askLatest = useRef(ask);
+  askLatest.current = ask;
   async function clearChat() {
     if (busy || !window.confirm("Clear all saved conversation history?")) return;
+    stop();
     wait(true);
     try {
       await clear();
@@ -262,44 +279,43 @@ export default function Assistant({
     }
   }
   function toggle() {
-    if (mic || talk) {
+    if (mic) {
       stop();
+      tip("Voice input stopped. You can edit or send the draft.");
       return;
     }
-    const w = window as Win,
-      R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (busy || inFlight.current) return;
+    if (talk) stop(); // Allow a new microphone turn to interrupt spoken playback.
+    const w = window as Win;
+    const R = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!R) {
       tip("Speech input unavailable. Type below instead.");
       return;
     }
+    timerAlert.current.prime();
     try {
-      const r = new R();
-      recognition.current = r;
-      r.lang = "en-GB";
-      r.onresult = (e) => {
-        if (recognition.current === r) {
-          recognition.current = null;
+      const turn = createVoiceTurn(new R(), {
+        draft(text) {
+          spokenDraft.current = text;
+          compose(text);
+        },
+        ended() {
+          voiceTurn.current = null;
           listen(false);
-          spokenDraft.current = e.results[0][0].transcript
-            .trim()
-            .slice(0, 3200);
-          compose(spokenDraft.current);
-          tip("Check the transcript, then send.");
-        }
-      };
-      r.onend = () => {
-        if (recognition.current === r) {
-          recognition.current = null;
-          listen(false);
-        }
-      };
-      r.onerror = () => {
-        listen(false);
-        if (recognition.current === r)
-          tip("Check your microphone permission and connection.");
-      };
-      r.start();
+          tip("Voice input ended. Edit or send the draft if needed.");
+        },
+        submit(text) {
+          tip("");
+          void askLatest.current(text, true);
+        },
+        error() {
+          tip("Voice input interrupted. Check your microphone or edit the draft.");
+        },
+      });
+      voiceTurn.current = turn;
       listen(true);
+      tip("Listening… pause to send automatically. Tap Stop to cancel.");
+      turn.start();
     } catch {
       listen(false);
       tip("Microphone unavailable.");
@@ -346,12 +362,12 @@ export default function Assistant({
           <option value="voice">Always speak</option>
         </select>
       </label>
-      {!settings && (!chatHome || !last) && (
+      {(chatHome || !settings) && (
         <button
           className={"orb " + (last ? "small" : "")}
           disabled={busy}
           onClick={toggle}
-          aria-label="Voice input"
+          aria-label={mic ? "Stop voice input" : talk ? "Interrupt and speak" : "Voice input"}
         >
           <Core active={mic || talk || busy} />
         </button>
@@ -407,8 +423,7 @@ export default function Assistant({
             </>
           )}
           <p>
-            Speech may use your browser’s online service. Voice input fills a
-            draft for you to check.
+            Speech may use your browser’s online service. Pause after speaking to send automatically. Tap Stop to cancel; typing remains available.
           </p>
           <button className="link" onClick={() => show(false)}>
             Back to chat
@@ -431,7 +446,7 @@ export default function Assistant({
       )}
       {!settings &&
         (last ? (
-          <div className="answers" ref={transcript} aria-live="polite">
+          <div className="answers" ref={transcript} role="log" aria-label="Conversation history" tabIndex={0} aria-live="polite">
             {(chatHome ? messages : history ? messages.slice().reverse() : [last]).map((m) => (
               <section key={m.id}>
                 <b className="user-message">{m.q}</b>
@@ -472,7 +487,7 @@ export default function Assistant({
           <>
             <h2>What are we working on today?</h2>
             <p>
-              Ask a question, plan your day or explore an idea. Use the microphone to dictate, or type below.
+              Ask a question, plan your day or explore an idea. Speak and pause to send, or type below.
             </p>
           </>
         ))}
@@ -485,7 +500,7 @@ export default function Assistant({
       >
         <button
           type="button"
-          aria-label="Microphone"
+          aria-label={mic ? "Stop microphone" : talk ? "Interrupt and speak" : "Microphone"}
           disabled={busy}
           onClick={toggle}
         >
@@ -499,6 +514,7 @@ export default function Assistant({
           value={draft}
           placeholder="Ask Alpha…"
           onChange={(e) => {
+            if (voiceTurn.current) stop();
             spokenDraft.current = "";
             compose(e.target.value);
           }}

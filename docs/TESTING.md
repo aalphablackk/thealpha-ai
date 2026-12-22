@@ -32,7 +32,7 @@ In terminal two run `npm run dev:firebase`. Open the printed localhost URL on th
 
 ## Phase 1 chat-first branch results
 
-See [the Phase 1 handoff](PHASE-1-CHAT-FIRST.md). 26 unit tests passed; Worker typecheck and the production build passed. Firebase CLI 14.27.0 + Java 21 emulator integration passed, including owner-only chat-turn create/read/delete and denied overwrite/invalid/cross-account operations. A production DOM simulation passed the chat-first, workspace and persistence flow. Real browser visuals, native device voice and live Firebase deployment were not tested for this branch; review locally before approval.
+See [the Phase 1 handoff](PHASE-1-CHAT-FIRST.md). 31 unit tests passed (26 original plus 5 simulated voice-turn and Web Audio regressions); Worker typecheck and the production build passed. Firebase CLI 14.27.0 + Java 21 emulator integration passed, including owner-only chat-turn create/read/delete and denied overwrite/invalid/cross-account operations. A production DOM simulation passed the chat-first, workspace and persistence flow. Real browser visuals, native device voice and live Firebase deployment were not tested for this branch; review locally before approval.
 
 ## Earlier feature branch results
 
