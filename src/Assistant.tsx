@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from "react";
 import {
-  VolumeX,
   Volume2,
   Mic,
   Send,
@@ -10,6 +9,12 @@ import {
   X,
   History,
 } from "lucide-react";
+import {
+  careerIntent,
+  shouldSpeak,
+  type Mode,
+  type Intent,
+} from "./conversation";
 import Core from "./Core";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
@@ -44,6 +49,7 @@ export default function Assistant({
   draft,
   compose,
   uid,
+  careerReply,
   newItem,
 }: {
   area: number;
@@ -52,11 +58,15 @@ export default function Assistant({
   draft: string;
   compose: (v: string) => void;
   uid: string;
+  careerReply: (intent: Intent) => Promise<string>;
   newItem: (i: Item) => void;
 }) {
   const [busy, wait] = useState(false),
     [mic, listen] = useState(false),
-    [sound, mute] = useState(false),
+    [mode, setMode] = useState<Mode>(() => {
+      const saved = localStorage.getItem("reply." + uid);
+      return saved === "voice" || saved === "text" ? saved : "auto";
+    }),
     [talk, speaking] = useState(false);
   const [engine, setEngine] = useState<Engine | null>(null),
     [settings, show] = useState(false),
@@ -67,6 +77,7 @@ export default function Assistant({
     [end, setEnd] = useState(() =>
       Number(localStorage.getItem("timer." + uid) || 0),
     );
+  const spokenDraft = useRef("");
   const recognition = useRef<Rec | null>(null),
     llm = useRef<Engine | null>(null),
     mounted = useRef(true);
@@ -79,15 +90,27 @@ export default function Assistant({
   }
   function say(answer: string) {
     stop();
-    if (!window.speechSynthesis) {
+    if (
+      !window.speechSynthesis ||
+      typeof SpeechSynthesisUtterance === "undefined"
+    ) {
       tip("Speech is unavailable on this device.");
       return;
     }
     const u = new SpeechSynthesisUtterance(answer.slice(0, 1200));
     u.onend = () => speaking(false);
-    u.onerror = () => speaking(false);
+    u.onerror = (e) => {
+      speaking(false);
+      if (e.error !== "canceled" && e.error !== "interrupted")
+        tip("Speech unavailable. Your answer is shown in text.");
+    };
     speaking(true);
-    speechSynthesis.speak(u);
+    try {
+      speechSynthesis.speak(u);
+    } catch {
+      speaking(false);
+      tip("Use the text reply. Speech could not start.");
+    }
   }
   useEffect(
     () => () => {
@@ -105,11 +128,11 @@ export default function Assistant({
       if (Date.now() >= end) {
         setEnd(0);
         tip("Time’s up.");
-        if (sound) say("Time’s up.");
+        if (mode === "voice") say("Time’s up.");
       }
     }, 500);
     return () => clearInterval(tick);
-  }, [end, sound, uid]);
+  }, [end, mode, uid]);
   async function enable(native: boolean) {
     wait(true);
     tip("Preparing model…");
@@ -129,7 +152,7 @@ export default function Assistant({
       wait(false);
     }
   }
-  async function ask(value: string) {
+  async function ask(value: string, spoken = false) {
     const q = value.trim();
     if (!q || busy) return;
     if (hasKey(q)) {
@@ -151,7 +174,10 @@ export default function Assistant({
       const add = q.match(
         /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
       );
-      if (add) {
+      const intent = careerIntent(q);
+      if (intent && (intent !== "why" || area === 4))
+        a = await careerReply(intent);
+      else if (add) {
         const area = kinds.findIndex((ks) =>
           ks.some((k) => k.toLowerCase() === add[1].toLowerCase()),
         );
@@ -194,10 +220,16 @@ export default function Assistant({
         tip("Enable a free local model for this question, then send it again.");
         return;
       }
+      if (intent && window.matchMedia?.("(max-width: 850px)").matches) {
+        document
+          .querySelector("#assistant")
+          ?.scrollIntoView({ block: "start" });
+      }
       record((prev) => [...prev.slice(-29), { q, a }]);
       compose("");
       expand(false);
-      if (sound && mounted.current) say(a);
+      spokenDraft.current = "";
+      if (mounted.current && shouldSpeak(mode, spoken)) say(a);
       show(false);
     } catch (e) {
       tip((e as Error).message);
@@ -224,11 +256,19 @@ export default function Assistant({
         if (recognition.current === r) {
           recognition.current = null;
           listen(false);
-          compose(e.results[0][0].transcript);
+          spokenDraft.current = e.results[0][0].transcript
+            .trim()
+            .slice(0, 3200);
+          compose(spokenDraft.current);
           tip("Check the transcript, then send.");
         }
       };
-      r.onend = () => listen(false);
+      r.onend = () => {
+        if (recognition.current === r) {
+          recognition.current = null;
+          listen(false);
+        }
+      };
       r.onerror = () => {
         listen(false);
         if (recognition.current === r)
@@ -255,17 +295,6 @@ export default function Assistant({
             <History />
           </button>
           <button
-            title="Toggle spoken answers"
-            aria-label="Toggle spoken answers"
-            aria-pressed={sound}
-            onClick={() => {
-              stop();
-              mute(!sound);
-            }}
-          >
-            {sound ? <Volume2 /> : <VolumeX />}
-          </button>
-          <button
             title="On-device AI"
             aria-label="On-device AI"
             onClick={() => show(!settings)}
@@ -274,6 +303,23 @@ export default function Assistant({
           </button>
         </div>
       </div>
+      <label className="replyMode">
+        Replies
+        <select
+          value={mode}
+          disabled={busy}
+          onChange={(e) => {
+            stop();
+            const next = e.target.value as Mode;
+            setMode(next);
+            localStorage.setItem("reply." + uid, next);
+          }}
+        >
+          <option value="auto">Match input</option>
+          <option value="text">Text only</option>
+          <option value="voice">Always speak</option>
+        </select>
+      </label>
       {!settings && (
         <button
           className={"orb " + (last ? "small" : "")}
@@ -366,6 +412,14 @@ export default function Assistant({
                 <p>{m.a}</p>
                 <button
                   className="link"
+                  disabled={busy}
+                  onClick={() => (talk ? stop() : say(m.a))}
+                >
+                  <Volume2 />
+                  {talk ? "Stop" : "Read aloud"}
+                </button>
+                <button
+                  className="link"
                   onClick={() =>
                     newItem({
                       ...blank(1, dateKey(), "Note"),
@@ -397,14 +451,18 @@ export default function Assistant({
         ) : (
           <>
             <h2>How can I help?</h2>
-            <p>Try “add task check my inbox” or “add bug fix navigation”.</p>
+            <p>
+              Try “find jobs” or “add task check my inbox”. With Match input,
+              microphone messages get spoken replies and typed messages get
+              text.
+            </p>
           </>
         ))}
       <form
         className="ask"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(draft);
+          ask(draft, draft.trim() === spokenDraft.current);
         }}
       >
         <button
@@ -422,7 +480,10 @@ export default function Assistant({
           disabled={busy}
           value={draft}
           placeholder="Ask Alpha…"
-          onChange={(e) => compose(e.target.value)}
+          onChange={(e) => {
+            spokenDraft.current = "";
+            compose(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -430,7 +491,7 @@ export default function Assistant({
               !e.nativeEvent.isComposing
             ) {
               e.preventDefault();
-              ask(draft);
+              ask(draft, draft.trim() === spokenDraft.current);
             }
           }}
         />

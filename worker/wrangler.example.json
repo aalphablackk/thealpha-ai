@@ -1,0 +1,17 @@
+{
+  "name": "alpha-careers",
+  "main": "index.ts",
+  "compatibility_date": "2026-06-01",
+  "vars": {
+    "FIREBASE_PROJECT_ID": "replace-project-id",
+    "APP_ORIGIN": "https://replace-project-id.web.app"
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "alpha-careers",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

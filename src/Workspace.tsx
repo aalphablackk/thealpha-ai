@@ -56,6 +56,10 @@ import {
 } from "./model";
 import { fetchProject } from "./github";
 import Editor from "./Editor";
+import CareerPanel from "./career/CareerPanel";
+import { useCareer } from "./career/useCareer";
+import { describe } from "./career/search";
+import type { Intent } from "./conversation";
 import Assistant from "./Assistant";
 const icons = [
   LayoutDashboard,
@@ -131,6 +135,40 @@ export default function Workspace({
     if (day === previousToday.current && day !== today) go(today);
     previousToday.current = today;
   }, [today, day]);
+  const career = useCareer(user);
+  async function careerReply(intent: Intent) {
+    navigate(4);
+    if (!career.ready || career.busy)
+      return "I'm checking your search. Please try again shortly.";
+    if (!career.state)
+      return "Choose a role or a skill in Career Hub, then select Save & search.";
+    const report =
+      intent === "search" ? await career.search() : career.state.latest;
+    if (!report)
+      return intent === "search"
+        ? "I couldn't refresh your search. Check Career Hub for details."
+        : "Say “find jobs” to check for opportunities.";
+    const first = report.matches[0];
+    if (intent === "why" && first)
+      return (
+        first.title +
+        " at " +
+        first.company +
+        " matched " +
+        first.reasons.join(", ") +
+        ". The listed location is " +
+        first.place +
+        ". Check eligibility on " +
+        first.source +
+        "."
+      );
+    return (
+      describe(report) +
+      (report.unavailable.length
+        ? " I couldn't check " + report.unavailable.join(", ") + "."
+        : "")
+    );
+  }
   const name = user?.displayName || user?.email?.split("@")[0] || "Explorer";
   useEffect(() => {
     const t = setInterval(() => tick(new Date()), 30000);
@@ -328,7 +366,12 @@ export default function Workspace({
           </span>
           <Settings2 />
         </button>
-        <button onClick={exit}>
+        <button
+          onClick={() => {
+            career.leave();
+            exit();
+          }}
+        >
           <LogOut />
           {user ? "Sign out" : "Exit demo"}
         </button>
@@ -385,6 +428,30 @@ export default function Workspace({
         </div>
         <div className="layout">
           <section className="content">
+            {area === 4 && (
+              <CareerPanel
+                career={career}
+                items={items}
+                open={open}
+                discuss={toAssistant}
+              />
+            )}
+            {area === 0 && career.state?.latest && (
+              <div className="card row careers">
+                <div>
+                  <h3>
+                    Career Hub · {career.state.latest.matches.length} matches
+                  </h3>
+                  <small>
+                    Last search{" "}
+                    {new Date(career.state.latest.at).toLocaleString()}
+                  </small>
+                </div>
+                <button className="link" onClick={() => navigate(4)}>
+                  View results
+                </button>
+              </div>
+            )}
             {area === 0 ? (
               <div className="metrics">
                 {(
@@ -751,6 +818,7 @@ export default function Workspace({
             </article>
           </section>
           <Assistant
+            careerReply={careerReply}
             {...{ area, items, write, draft, compose }}
             uid={user?.uid || "demo"}
             newItem={open}

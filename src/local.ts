@@ -42,7 +42,7 @@ export function command(
   if (/^(help|commands|what can you do|show commands)$/.test(q))
     return {
       answer:
-        "Try “daily briefing”, “add task review my project”, “show tasks”, “complete task 1” or “set a timer for 10 minutes”. Try “add topic calculus” or “summarise this section”. Enable on-device AI for open-ended questions.",
+        "Try “find jobs”, “show my matches”, “daily briefing”, “add task review my project”, “show tasks”, “complete task 1” or “set a timer for 10 minutes”. Try “add topic calculus” or “summarise this section”. Enable on-device AI for open-ended questions.",
     };
   if (
     /^(?:(?:give me |show me |read )?(?:my |a |the )?(?:daily |morning |today.s )?(?:briefing|overview)|brief me|plan my day)$/.test(

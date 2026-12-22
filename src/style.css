@@ -961,3 +961,46 @@ pre {
     transition: none !important;
   }
 }
+
+/* Career search and conversation controls */
+.careers .row,
+.row.careers,
+.careers .inline {
+  flex-wrap: wrap;
+}
+.careers .check,
+.replyMode {
+  flex-direction: row;
+  align-items: center;
+}
+.careers .check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+}
+.careers a {
+  color: var(--blue);
+}
+.careers svg,
+.answers svg {
+  vertical-align: middle;
+  margin: 0 4px;
+}
+.vacancy {
+  border-top: 1px solid var(--edge);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.vacancy small {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.replyMode {
+  justify-content: center;
+  color: var(--muted);
+}
+.replyMode select {
+  width: auto;
+  font-size: 14px;
+  padding: 6px 10px;
+}
