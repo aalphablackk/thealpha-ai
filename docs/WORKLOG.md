@@ -59,3 +59,9 @@
 - Replaced native JavaScript confirmations with an app-styled reusable accessible modal (safe Cancel default, Escape/Tab, focus restoration). Changed workflow/email status to inline feedback; reusable confirmation also guards editor record deletion.
 - Implemented voice-only call memory (six turns in RAM), explicit written sharing, text composer during call, intentional local hang-up phrases, persistent browser voice URI and preview, automatic explicitly female-labelled voice preference, local optional interruption detector with echo cancellation. No speech-activity upload, no overlapping recognition during playback, private call context discarded when ended. Native model sessions are disposed after each prompt.
 - 58 tests plus TypeScript/build and mocked compiled UI pass. Added [study walkthrough](STUDY.md#6-phase-2-models-and-private-voice-calls). Actual device/acoustic checks still needed; no new deploy or merge.
+
+
+### Second live-review refinement
+- Owner reported that natural spoken interruption failed without a manual click. Call start now performs echo-safe mic preflight and arms automatically for responses; a shared call audio context avoids repeated resume latency. Playback waits briefly for detection readiness. Lower-energy 80 ms sustained detector and visible input/threshold/status/fallback make real-device debugging possible. No raw audio recording, upload or simultaneous playback recognition; leading speech and echo quality still need owner testing.
+- Kept Alpha visual identity/navigation, constrained chat to viewport, separated scrolling conversation from compact persistent call surface and composer. No workspace redesign.
+- 62 tests pass, both TS checks/build and mocked UI regression pass, with low-energy automatic interruption, no unrequested share and fixed shell. Owner hardware/visual acceptance remains outstanding; no merge or deployment.

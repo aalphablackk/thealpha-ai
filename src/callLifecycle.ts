@@ -19,12 +19,12 @@ export function createCallLifecycle(
       if (active && !paused) onListen();
     }, wait);
   }
-  function start() {
+  function start(schedule = true) {
     if (active) return;
     active = true;
     paused = false;
     onChange(true);
-    next(0);
+    if (schedule) next(0);
   }
   function end() {
     cancelTimer();

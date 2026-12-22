@@ -1117,3 +1117,123 @@ pre {
 @media (max-width: 380px) {
   .confirmation-actions button { flex: 1; }
 }
+
+/* Keep Alpha's existing identity and navigation while bounding only the chat shell. */
+.chat-home {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.chat-home header {
+  height: clamp(48px, 8dvh, 82px);
+  flex: none;
+}
+.chat-home .chat-layout {
+  min-height: 0;
+  padding: clamp(5px, 1dvh, 16px) 0 8px;
+  overflow: hidden;
+}
+.chat-home .conversation {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding: clamp(6px, 1.2dvh, 16px) clamp(6px, 3vw, 24px);
+  overflow: hidden;
+}
+.conversation > .row,
+.conversation .history-status,
+.conversation .call-controls,
+.conversation .call-disclosure,
+.conversation .replyMode,
+.conversation .state,
+.conversation .timer-alarm,
+.conversation .countdown,
+.conversation > .hint[role="status"] {
+  flex: none;
+}
+.conversation > .hint[role="status"] { margin: 4px auto; font-size: 12px; }
+.conversation .answers,
+.conversation .conversation-empty,
+.conversation .setup {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.conversation .conversation-empty {
+  display: grid;
+  align-content: center;
+}
+.conversation .orb {
+  flex: none;
+  width: clamp(76px, 14dvh, 136px);
+  margin: 2px auto;
+}
+.conversation .orb.small {
+  width: clamp(56px, 9dvh, 92px);
+  margin: 2px auto;
+}
+.conversation .ask {
+  position: static;
+  flex: none;
+  margin: 6px 0 0;
+}
+.conversation .ask textarea {
+  max-height: 20dvh;
+  overflow-y: auto;
+}
+.conversation .quick {
+  flex: none;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.conversation .quick button { padding: 7px 8px; }
+.call-surface {
+  flex: none;
+  display: grid;
+  grid-template-columns: clamp(58px, 13dvh, 106px) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px;
+  margin: 6px 0;
+  border: 1px solid #254360;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 10% 0%, #0933588f, transparent 60%), #0b1a2b;
+  text-align: left;
+}
+.call-core { width: 100%; aspect-ratio: 1; }
+.call-core canvas { width: 100%; height: 100%; display: block; }
+.call-details { min-width: 0; }
+.call-heading strong { font-size: 17px; color: var(--blue); }
+.call-heading small { font-size: 12px; }
+.call-surface .call-controls { justify-content: flex-start; gap: 5px; margin: 6px 0; }
+.call-surface .call-controls button { padding: 6px 9px; font-size: 12px; min-height: 32px; }
+.call-surface .call-end { background: #682b38; color: #fff; border: 1px solid #bf6574; }
+.barge-status { overflow-wrap: anywhere; font-size: 12px; color: #cce6fb; }
+.voice-level { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+.voice-level meter { width: 80px; height: 12px; }
+.voice-level small, .call-guidance { font-size: 11px; }
+@media (max-width: 480px) {
+  .call-surface { grid-template-columns: 54px minmax(0, 1fr); padding: 7px; gap: 6px; }
+  .call-surface .call-controls button { padding-inline: 6px; min-height: 30px; }
+  .conversation .quick button { font-size: 11px; padding: 5px 7px; }
+  .conversation .call-disclosure { font-size: 11px; }
+}
+@media (max-height: 580px) {
+  .call-surface { grid-template-columns: 46px minmax(0,1fr); padding: 5px; margin: 3px 0; }
+  .call-guidance { display: none; }
+  .conversation .quick { margin-top: 0; padding: 0; }
+  .conversation .orb { width: 54px; }
+}
+.conversation.active-call .quick { display: none; }
+@media (max-height: 420px) {
+  .conversation .history-status,
+  .conversation .call-disclosure,
+  .conversation .call-heading small,
+  .conversation .call-guidance { display: none; }
+  .conversation:not(.active-call) .orb { display: none; }
+  .conversation .row { min-height: 28px; }
+  .conversation .call-controls { margin-block: 2px; }
+}

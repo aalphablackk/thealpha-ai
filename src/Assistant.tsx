@@ -31,7 +31,7 @@ import {
   retainCallTurn,
 } from "./callConversation";
 import { preferredVoice } from "./voicePreference";
-import { listenForInterruption } from "./voiceActivity";
+import { createInterruptionSession } from "./voiceActivity";
 import { recentTurns, type ChatTurn } from "./chatHistory";
 import { useConfirmation } from "./useConfirmation";
 import { speechChunks } from "./speechChunks";
@@ -85,6 +85,9 @@ export default function Assistant({
 }) {
   const confirmation = useConfirmation();
   const settingsButton = useRef<HTMLButtonElement>(null);
+  const startCallButton = useRef<HTMLButtonElement>(null);
+  const callSurface = useRef<HTMLElement>(null);
+  const previousCall = useRef(false);
   const draftLatest = useRef(draft);
   draftLatest.current = draft;
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -114,8 +117,18 @@ export default function Assistant({
   const [typingPaused, setTypingPaused] = useState(false);
   const typingPause = useRef(false);
   const [handsFree, setHandsFree] = useState(false);
+  const [callStarting, setCallStarting] = useState(false);
   const [bargeStatus, setBargeStatus] = useState("");
+  const [bargeLevel, setBargeLevel] = useState<{
+    rms: number;
+    threshold: number;
+  } | null>(null);
   const bargeControl = useRef<AbortController | null>(null);
+  const setupControl = useRef<AbortController | null>(null);
+  const bargeSession = useRef<ReturnType<
+    typeof createInterruptionSession
+  > | null>(null);
+  const bargeTask = useRef<Promise<boolean> | null>(null);
   const callTurns = useRef<ChatTurn[]>([]);
   const sharedCallTurns = useRef(new Set<string>());
   const lastCallAnswer = useRef<{ id: string; a: string } | null>(null);
@@ -145,13 +158,30 @@ export default function Assistant({
           typingPause.current = false;
           setTypingPaused(false);
           setHandsFree(false);
+          setCallStarting(false);
           setBargeStatus("");
+          setBargeLevel(null);
+          setupControl.current?.abort();
+          setupControl.current = null;
           bargeControl.current?.abort();
           bargeControl.current = null;
+          bargeTask.current = null;
+          bargeSession.current?.close();
+          bargeSession.current = null;
         }
       },
     );
   const callLife = callLifeRef.current;
+  useEffect(() => {
+    if (call && !previousCall.current) callSurface.current?.focus();
+    else if (
+      !call &&
+      previousCall.current &&
+      document.activeElement === document.body
+    )
+      startCallButton.current?.focus();
+    previousCall.current = call;
+  }, [call]);
   const {
     messages,
     status: historyStatus,
@@ -185,9 +215,21 @@ export default function Assistant({
   function stopBarge() {
     bargeControl.current?.abort();
     bargeControl.current = null;
+    bargeTask.current = null;
+    setBargeLevel(null);
   }
-  function stop() {
+  function disableHandsFree(message: string) {
     stopBarge();
+    setupControl.current?.abort();
+    setupControl.current = null;
+    bargeSession.current?.close();
+    bargeSession.current = null;
+    setHandsFree(false);
+    setCallStarting(false);
+    setBargeStatus(message);
+  }
+  function stop(preserveDetector = false) {
+    if (!preserveDetector) stopBarge();
     speechGeneration.current++;
     window.speechSynthesis?.cancel();
     speaking(false);
@@ -230,7 +272,7 @@ export default function Assistant({
     tip("Timer alarm stopped.");
   }
   function say(answer: string, followUp = false, privateVoice = false) {
-    stop();
+    stop(followUp && !!bargeControl.current);
     const generation = speechGeneration.current;
     if (
       !window.speechSynthesis ||
@@ -280,7 +322,11 @@ export default function Assistant({
       }
     }
     speaking(true);
-    speakNext();
+    // In a call, arm the microphone before starting playback to avoid a blind
+    // first portion of the reply. A slow/denied detector never blocks speech forever.
+    if (followUp && handsFree && !typingPause.current && !callMuted)
+      void ensureBarge().then(() => speakNext());
+    else speakNext();
   }
   useEffect(() => {
     const synth = window.speechSynthesis;
@@ -295,47 +341,115 @@ export default function Assistant({
     };
   }, []);
   const interruptLatest = useRef<() => void>(() => {});
-  useEffect(() => {
+  function ensureBarge(): Promise<boolean> {
     if (
-      !call ||
+      !callLife.isActive() ||
+      !bargeSession.current ||
       !handsFree ||
       callMuted ||
-      typingPaused ||
-      draft.trim() ||
-      !(talk || cloud)
+      typingPause.current ||
+      document.hidden
     )
-      return;
+      return Promise.resolve(false);
+    if (bargeTask.current) return bargeTask.current;
+    const session = bargeSession.current;
     const control = new AbortController();
     bargeControl.current = control;
-    setBargeStatus("Preparing local interruption detection…");
-    void listenForInterruption(control.signal, () => {
-      if (
-        control.signal.aborted ||
-        !callLife.isActive() ||
-        document.hidden ||
-        typingPause.current
-      )
-        return;
-      bargeControl.current = null;
-      setBargeStatus("Voice detected; listening now.");
-      interruptLatest.current();
-    })
-      .then(() => {
-        if (!control.signal.aborted && bargeControl.current === control)
-          setBargeStatus("Listening for your interruption locally.");
-      })
-      .catch((e) => {
-        if (control.signal.aborted) return;
-        setHandsFree(false);
+    setBargeStatus("Arming local interruption microphone…");
+    let lastMeter = 0;
+    // Camera/audio permission latency should not hold the assistant's reply.
+    const task = new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => {
+        if (bargeControl.current === control) {
+          disableHandsFree(
+            "Interruption microphone took too long. Manual interrupt is available.",
+          );
+        }
+        resolve(false);
+      }, 1500);
+      control.signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timeout);
+          resolve(false);
+        },
+        { once: true },
+      );
+      void session
+        .listen(
+          control.signal,
+          () => {
+            if (
+              control.signal.aborted ||
+              bargeControl.current !== control ||
+              !callLife.isActive() ||
+              document.hidden ||
+              typingPause.current
+            )
+              return;
+            stopBarge();
+            setBargeStatus("Interruption heard. Listening to your next words…");
+            interruptLatest.current();
+          },
+          (rms, threshold) => {
+            const now = performance.now();
+            if (bargeControl.current === control && now - lastMeter >= 220) {
+              lastMeter = now;
+              setBargeLevel({ rms, threshold });
+            }
+          },
+        )
+        .then(() => {
+          clearTimeout(timeout);
+          if (control.signal.aborted || bargeControl.current !== control) {
+            resolve(false);
+            return;
+          }
+          setBargeStatus("Hands-free listening · speak to interrupt.");
+          resolve(true);
+        })
+        .catch((error) => {
+          clearTimeout(timeout);
+          if (!control.signal.aborted && bargeControl.current === control)
+            disableHandsFree(
+              (error as Error).message + " Manual interrupt is available.",
+            );
+          resolve(false);
+        });
+    });
+    bargeTask.current = task;
+    return task;
+  }
+  useEffect(() => {
+    if (
+      call &&
+      handsFree &&
+      !callMuted &&
+      !typingPaused &&
+      !callStarting &&
+      !draft.trim() &&
+      (talk || cloud)
+    ) {
+      void ensureBarge();
+    } else {
+      stopBarge();
+      if (call && handsFree && !callStarting)
         setBargeStatus(
-          (e as Error).message + " Use the manual interrupt button.",
+          callMuted || typingPaused
+            ? "Interruption microphone paused."
+            : "Hands-free ready for Alpha’s next reply.",
         );
-      });
-    return () => {
-      control.abort();
-      if (bargeControl.current === control) bargeControl.current = null;
-    };
-  }, [call, handsFree, callMuted, typingPaused, draft, talk, cloud]);
+    }
+  }, [
+    call,
+    handsFree,
+    callMuted,
+    typingPaused,
+    callStarting,
+    draft,
+    talk,
+    cloud,
+  ]);
   useEffect(() => {
     mounted.current = true;
     void refreshProviders();
@@ -412,6 +526,10 @@ export default function Assistant({
   async function ask(value: string, spoken = false) {
     const original = value.trim();
     if (!original || busy || inFlight.current) return;
+    if (callStarting) {
+      tip("Wait for call microphone setup, or end the call.");
+      return;
+    }
     stopWake();
     const beganInCall = callLife.isActive();
     const privateVoice = beganInCall && spoken;
@@ -620,7 +738,7 @@ export default function Assistant({
         wait(false);
         if (restartAfterInterrupt.current) {
           restartAfterInterrupt.current = false;
-          if (callLife.isActive()) callLife.next(130);
+          if (callLife.isActive()) callLife.next(85);
         } else if (keepCallAfterCancel.current) {
           keepCallAfterCancel.current = false;
         } else if (!complete && beganInCall) callLife.end();
@@ -665,6 +783,7 @@ export default function Assistant({
   function startListening() {
     if (busy || inFlight.current || document.hidden || voiceTurn.current)
       return;
+    stopBarge();
     const w = window as Win;
     const R = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!R) {
@@ -727,6 +846,40 @@ export default function Assistant({
     }
   }
   listenLatest.current = startListening;
+  async function setupHandsFree() {
+    const control = new AbortController();
+    setupControl.current?.abort();
+    setupControl.current = control;
+    setCallStarting(true);
+    setHandsFree(true);
+    setBargeStatus("Checking microphone permission and echo cancellation…");
+    try {
+      bargeSession.current?.close();
+      const session = createInterruptionSession();
+      bargeSession.current = session;
+      await session.prepare(control.signal);
+      if (!control.signal.aborted && callLife.isActive()) {
+        setBargeStatus(
+          "Hands-free ready · echo cancellation confirmed. Headphones recommended.",
+        );
+      }
+    } catch (error) {
+      if (!control.signal.aborted && callLife.isActive()) {
+        bargeSession.current?.close();
+        bargeSession.current = null;
+        setHandsFree(false);
+        setBargeStatus(
+          (error as Error).message + " Manual interrupt is available.",
+        );
+      }
+    } finally {
+      if (setupControl.current === control) {
+        setupControl.current = null;
+        setCallStarting(false);
+        if (callLife.isActive()) callLife.next(0);
+      }
+    }
+  }
   function beginCall(fromWake = false) {
     if (
       busy ||
@@ -756,8 +909,12 @@ export default function Assistant({
     sharedCallTurns.current.clear();
     lastCallAnswer.current = null;
     localCall.current = fromWake;
+    show(false);
     timerAlert.current.prime();
-    callLife.start();
+    // Start call is the one-time opt-in. Check microphone once, then rearm
+    // automatically for each response without asking or requiring a click.
+    callLife.start(false);
+    void setupHandsFree();
   }
   function interrupt() {
     stopBarge();
@@ -773,7 +930,7 @@ export default function Assistant({
       return;
     }
     stop();
-    if (callLife.isActive()) callLife.next(130);
+    if (callLife.isActive()) callLife.next(85);
     else startListening();
   }
   interruptLatest.current = interrupt;
@@ -792,6 +949,10 @@ export default function Assistant({
         typingPause.current = true;
         setTypingPaused(true);
         callLife.pause();
+        if (callStarting)
+          disableHandsFree(
+            "Interruption setup paused while typing. Enable it when ready.",
+          );
         stopBarge();
         const turn = voiceTurn.current;
         voiceTurn.current = null;
@@ -823,6 +984,8 @@ export default function Assistant({
       callLife.resume();
     } else {
       callLife.pause();
+      if (callStarting)
+        disableHandsFree("Interruption setup paused. Enable it when ready.");
       stopBarge();
       setCallMuted(true);
       const turn = voiceTurn.current;
@@ -834,11 +997,20 @@ export default function Assistant({
   }
   function toggle() {
     if (wakeRequest.current) stopWake();
-    if (call && callMuted) {
-      muteCall();
+    if (call) {
+      if (callStarting) return;
+      if (callMuted || mic) {
+        muteCall();
+        return;
+      }
+      if (talk || cloud) {
+        interrupt();
+        return;
+      }
+      if (!busy && !typingPause.current) callLife.next(0);
       return;
     }
-    if (mic || (call && !talk && !cloud)) {
+    if (mic) {
       endCall("Voice input stopped. You can edit or send the draft.");
       return;
     }
@@ -846,8 +1018,7 @@ export default function Assistant({
       interrupt();
       return;
     }
-    if (busy || inFlight.current) return;
-    startListening();
+    if (!busy && !inFlight.current) startListening();
   }
   async function toggleWake() {
     if (wakeRequest.current) {
@@ -901,10 +1072,27 @@ export default function Assistant({
     }
   }
   const last = messages.at(-1);
+  const callStatus = callStarting
+    ? "Connecting microphone"
+    : callMuted
+      ? "Microphone muted"
+      : typingPaused
+        ? "Typing · microphone paused"
+        : mic
+          ? "Listening"
+          : talk
+            ? "Speaking"
+            : busy
+              ? "Working"
+              : "Ready";
   return (
     <aside
       id="assistant"
-      className={"assistant card " + (chatHome ? "conversation" : "")}
+      className={
+        "assistant card " +
+        (chatHome ? "conversation" : "") +
+        (call ? " active-call" : "")
+      }
     >
       <div className="row">
         <strong>Alpha assistant</strong>
@@ -939,98 +1127,125 @@ export default function Assistant({
           {historyStatus}
         </small>
       )}
-      {chatHome && (
-        <div className="call-controls">
+      {chatHome && call && (
+        <section
+          ref={callSurface}
+          tabIndex={-1}
+          className="call-surface"
+          aria-label="Active voice call"
+        >
+          <div className="call-core" aria-hidden="true">
+            <Core active={mic || talk || busy} />
+          </div>
+          <div className="call-details">
+            <div className="call-heading">
+              <strong role="status">{callStatus}</strong>
+              <small>Private voice call · text remains available</small>
+            </div>
+            <div className="call-controls">
+              <button
+                type="button"
+                className="secondary"
+                aria-pressed={callMuted}
+                onClick={muteCall}
+              >
+                <MicOff />
+                {callMuted ? "Resume microphone" : "Mute microphone"}
+              </button>
+              <button
+                type="button"
+                className="primary call-end"
+                onClick={() => endCall()}
+              >
+                <PhoneOff />
+                End call
+              </button>
+              {!callMuted && !typingPaused && (talk || cloud) && (
+                <button type="button" className="secondary" onClick={interrupt}>
+                  <Mic />
+                  Interrupt and speak
+                </button>
+              )}
+              <button
+                type="button"
+                className="link"
+                aria-pressed={handsFree}
+                disabled={callStarting || (!handsFree && (busy || talk))}
+                onClick={() => {
+                  if (handsFree)
+                    disableHandsFree(
+                      "Hands-free off. Use Interrupt and speak.",
+                    );
+                  else {
+                    const turn = voiceTurn.current;
+                    voiceTurn.current = null;
+                    turn?.cancel();
+                    listen(false);
+                    void setupHandsFree();
+                  }
+                }}
+              >
+                {handsFree
+                  ? "Disable hands-free interruption"
+                  : "Enable hands-free interruption"}
+              </button>
+              {lastCallAnswer.current && (
+                <button
+                  type="button"
+                  className="link"
+                  disabled={busy || !!draft.trim()}
+                  onClick={() => void ask("send that in chat", true)}
+                >
+                  Share latest answer in chat
+                </button>
+              )}
+            </div>
+            <small className="barge-status" role="status">
+              {bargeStatus || "Checking call controls…"}
+            </small>
+            {bargeLevel && (
+              <div className="voice-level">
+                <meter
+                  min={0}
+                  max={0.12}
+                  value={Math.min(bargeLevel.rms, 0.12)}
+                  aria-label="Local microphone input level"
+                />
+                <small>
+                  Input {(bargeLevel.rms * 100).toFixed(1)}% · threshold{" "}
+                  {(bargeLevel.threshold * 100).toFixed(1)}%
+                </small>
+              </div>
+            )}
+            <small className="call-guidance">
+              Say “cut the call” to end or “send that in chat” to share.
+              Headphones help prevent speaker echo.
+            </small>
+          </div>
+        </section>
+      )}
+      {chatHome && !call && (
+        <div className="call-controls idle-call-controls">
+          <button
+            ref={startCallButton}
+            type="button"
+            className="primary"
+            disabled={busy || mic || talk || !!draft.trim()}
+            onClick={() => beginCall()}
+          >
+            <Phone />
+            Start voice call
+          </button>
           <button
             type="button"
-            className={call ? "secondary" : "primary"}
-            disabled={!call && (busy || mic || talk || !!draft.trim())}
-            onClick={() => (call ? endCall() : beginCall())}
+            className="secondary"
+            disabled={!wake && (busy || mic || talk || !!draft.trim())}
+            aria-pressed={wake}
+            onClick={() => void toggleWake()}
           >
-            {call ? <PhoneOff /> : <Phone />}
-            {call ? "End call" : "Start voice call"}
+            <AudioLines />
+            {wake ? "Disable wake phrase" : "Enable wake phrase"}
           </button>
-          {call && (
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={callMuted}
-              onClick={muteCall}
-            >
-              <MicOff />
-              {callMuted ? "Resume microphone" : "Mute microphone"}
-            </button>
-          )}
-          {call && !callMuted && !typingPaused && (talk || cloud) && (
-            <button type="button" className="secondary" onClick={interrupt}>
-              <Mic />
-              Interrupt and speak
-            </button>
-          )}
-          {call && (
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={handsFree}
-              onClick={() => {
-                if (handsFree) {
-                  stopBarge();
-                  setHandsFree(false);
-                  setBargeStatus("");
-                } else {
-                  setHandsFree(true);
-                  setBargeStatus(
-                    "Hands-free interruption will listen locally while Alpha answers. Headphones recommended.",
-                  );
-                }
-              }}
-            >
-              {handsFree
-                ? "Disable hands-free interruption"
-                : "Enable hands-free interruption"}
-            </button>
-          )}
-          {call && lastCallAnswer.current && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || !!draft.trim()}
-              onClick={() => void ask("send that in chat", true)}
-            >
-              Share latest answer in chat
-            </button>
-          )}
-          {call && !handsFree && !bargeStatus && (
-            <small>
-              Optional speech interruption uses local microphone energy only
-              while Alpha answers. Use headphones to reduce self-echo.
-            </small>
-          )}
-          {call && bargeStatus && <small role="status">{bargeStatus}</small>}
-          {!call && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={!wake && (busy || mic || talk || !!draft.trim())}
-              aria-pressed={wake}
-              onClick={() => void toggleWake()}
-            >
-              <AudioLines />
-              {wake ? "Disable wake phrase" : "Enable wake phrase"}
-            </button>
-          )}
-          {call && (
-            <small role="status">
-              Voice call ·{" "}
-              {callMuted
-                ? "Microphone muted"
-                : typingPaused
-                  ? "Microphone paused while typing"
-                  : "Private voice turns"}{" "}
-              · Say “cut the call” to end or “send that in chat” to share an
-              answer.
-            </small>
-          )}
           {wake && (
             <small role="status">
               Local wake listener enabled · Visible page only.
@@ -1040,29 +1255,32 @@ export default function Assistant({
       )}
       {chatHome && !call && !wake && (
         <small className="call-disclosure">
-          Voice calls use the browser’s speech service; it may process audio
-          online. Wake detection requires installed on-device recognition.
+          Calls use browser speech services and automatically check the local
+          interruption microphone. No microphone outside a call unless you
+          enable wake detection.
         </small>
       )}
-      <label className="replyMode">
-        Replies
-        <select
-          value={mode}
-          disabled={busy || call}
-          onChange={(e) => {
-            stopWake();
-            stop();
-            const next = e.target.value as Mode;
-            setMode(next);
-            localStorage.setItem("reply." + uid, next);
-          }}
-        >
-          <option value="auto">Match input</option>
-          <option value="text">Text only</option>
-          <option value="voice">Always speak</option>
-        </select>
-      </label>
-      {(chatHome || !settings) && (
+      {!call && (
+        <label className="replyMode">
+          Replies
+          <select
+            value={mode}
+            disabled={busy || call}
+            onChange={(e) => {
+              stopWake();
+              stop();
+              const next = e.target.value as Mode;
+              setMode(next);
+              localStorage.setItem("reply." + uid, next);
+            }}
+          >
+            <option value="auto">Match input</option>
+            <option value="text">Text only</option>
+            <option value="voice">Always speak</option>
+          </select>
+        </label>
+      )}
+      {!call && (chatHome || !settings) && (
         <button
           className={"orb " + (last ? "small" : "")}
           disabled={busy && !cloud}
@@ -1078,27 +1296,30 @@ export default function Assistant({
           <Core active={mic || talk || busy} />
         </button>
       )}
-      <button
-        className="state"
-        onClick={() => {
-          if (call || wake) endCall();
-          show(!settings);
-        }}
-      >
-        {wake
-          ? "Local wake listener"
-          : mic
-            ? "Listening"
-            : talk
-              ? "Speaking"
-              : busy
-                ? "Working"
-                : provider
-                  ? providers.find((p) => p.id === provider)?.name || "Cloud AI"
-                  : engine
-                    ? "On-device AI"
-                    : "Local commands"}
-      </button>
+      {!call && (
+        <button
+          className="state"
+          onClick={() => {
+            if (call || wake) endCall();
+            show(!settings);
+          }}
+        >
+          {wake
+            ? "Local wake listener"
+            : mic
+              ? "Listening"
+              : talk
+                ? "Speaking"
+                : busy
+                  ? "Working"
+                  : provider
+                    ? providers.find((p) => p.id === provider)?.name ||
+                      "Cloud AI"
+                    : engine
+                      ? "On-device AI"
+                      : "Local commands"}
+        </button>
+      )}
       {settings && (
         <section className="setup">
           <h3>Choose an AI model</h3>
@@ -1245,12 +1466,12 @@ export default function Assistant({
           <p>
             Speech may use the browser's online service. Call mode automatically
             listens after each spoken reply. Voice turns stay private in this
-            call unless you ask to share an answer in chat. Use Interrupt and
-            speak manually or opt into experimental local sound detection during
-            a call; headphones and browser echo cancellation are required for
-            reliable results. Wake mode is optional, local only, and requires an
-            installed on-device English (UK) language pack. It never activates
-            in the background.
+            call unless you ask to share an answer in chat. Call start
+            automatically checks local interruption support. Speak to interrupt
+            while its indicator is active; manual Interrupt and speak remains
+            available. Use headphones and browser echo cancellation. Wake mode
+            is optional, local only, and requires an installed on-device English
+            (UK) language pack. It never activates in the background.
           </p>
           <button className="link" onClick={() => show(false)}>
             Back to chat
@@ -1357,13 +1578,16 @@ export default function Assistant({
             )}
           </div>
         ) : (
-          <>
-            <h2>What are we working on today?</h2>
+          <div className={chatHome ? "conversation-empty" : ""}>
+            <h2>
+              {call ? "Voice call active" : "What are we working on today?"}
+            </h2>
             <p>
-              Ask a question, plan your day or explore an idea. Speak and pause
-              to send, or type below.
+              {call
+                ? "Your spoken turns stay private. Type a message anytime or ask Alpha to write an answer in chat."
+                : "Ask a question, plan your day or explore an idea. Speak and pause to send, or type below."}
             </p>
-          </>
+          </div>
         ))}
       <form
         className="ask"
@@ -1376,12 +1600,14 @@ export default function Assistant({
           type="button"
           aria-label={
             mic
-              ? "Stop microphone"
+              ? call
+                ? "Mute call microphone"
+                : "Stop microphone"
               : talk
                 ? "Interrupt and speak"
                 : "Microphone"
           }
-          disabled={busy && !cloud}
+          disabled={callStarting || (busy && !cloud)}
           onClick={toggle}
         >
           {mic || talk ? <Square /> : <Mic />}
@@ -1422,7 +1648,7 @@ export default function Assistant({
           <button
             className="primary"
             aria-label="Send"
-            disabled={!draft.trim() || busy}
+            disabled={!draft.trim() || busy || callStarting}
           >
             <Send />
           </button>

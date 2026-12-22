@@ -67,3 +67,8 @@ Copy this block into the next worklog entry.
 ## Phase 2 review branch — model gateway and voice calls
 
 Main is now the accepted Phase 1 release (`1648d2cf63daaeaf8214d4d1cbea6a028e196ff2`, PR #3). Phase 2 is separated on `feature/phase-2-conversation`. See [Phase 2 handoff](PHASE-2-CONVERSATION.md) for private key setup, provider selection, real-device acceptance checks and the no-deploy boundary. Do not merge until owner reviews. Local-review updates add private voice-only call turns, explicit written sharing, typed messages while a call continues, browser voice selection and preview, intentional hang-up detection, and opt-in local energy interruption with headset/echo-cancellation safeguards. In-app confirmations replace app-controlled browser-native popups. 58 tests and simulated compiled UI pass; owner reported a live local cloud response, while real acoustic/device acceptance remains open. Full-duplex and lossless interruption are not yet verified.
+
+
+### Live review: interruption and fixed chat shell
+
+Owner reported manual-interrupt-only behavior. This revision starts hands-free setup automatically per explicit call, verifies echo cancellation, reuses a local audio context, arms before playback with readiness timeout, and shows input/threshold/status/fallback. Lower-energy ~80 ms sustained local VAD is faster but not a guarantee of lossless acoustic interruption. Existing navigation/branding unchanged; the fixed chat shell keeps composer and compact active-call controls in view while only the conversation scrolls. 62 tests, TypeScript/build and mocked UI pass. Hardware retest required. Pull this review branch and restart Vite; no dependency changes.

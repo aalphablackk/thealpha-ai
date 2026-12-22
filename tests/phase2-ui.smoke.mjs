@@ -339,12 +339,33 @@ const historyCount = () =>
   JSON.parse(w.localStorage.getItem(chatKey) || "[]").length;
 const initialHistory = historyCount();
 click("Start voice call");
-await until(() => recognitions.length === 1, "first automatic listen");
+await until(
+  () => recognitions.length === 1,
+  "first automatic listen after preflight",
+);
+assert.equal(bargeStarts, 1);
+assert.equal(bargeStops, 1);
+assert.ok(button("Disable hands-free interruption"));
+const surface = w.document.querySelector(".call-surface");
+assert.ok(surface?.querySelector(".call-core canvas"));
+assert.ok(surface.contains(button("End call")));
+assert.ok(surface.contains(button("Mute microphone")));
+assert.ok(surface.parentElement.querySelector(".ask"));
+assert.ok(!surface.contains(input()));
+assert.ok(w.document.querySelector(".conversation .answers"));
 recognitions[0].hear("show tasks");
 assert.equal(input().value, ""); // No live speech transcript in main composer.
 await until(() => spoken.length === 1, "first auto reply", 5000);
 assert.equal(historyCount(), initialHistory);
 assert.equal(spoken[0].voice.voiceURI, "female");
+assert.ok(bargeStarts > bargeStops, "detector is armed before reply playback");
+await until(
+  () =>
+    w.document
+      .querySelector(".barge-status")
+      ?.textContent.includes("Hands-free listening"),
+  "first response visibly armed",
+);
 spoken[0].onend();
 await until(() => recognitions.length === 2, "second automatic listen");
 click("Mute microphone");
@@ -357,17 +378,23 @@ recognitions[2].hear("hello how are you");
 await until(() => spoken.length === 2, "second speech", 5000);
 assert.equal(historyCount(), initialHistory);
 assert.ok(requests.at(-1).messages.some((m) => m.content === "show tasks"));
-click("Enable hands-free interruption");
-await until(() => bargeStarts === 1, "local VAD starts");
-await wait(190);
-rms = 0.08;
+await until(
+  () =>
+    bargeStarts > bargeStops &&
+    w.document
+      .querySelector(".barge-status")
+      .textContent.includes("Hands-free listening"),
+  "local VAD automatically ready while speaking",
+);
+await wait(100);
+rms = 0.009;
 await until(
   () => recognitions.length === 4,
   "speech energy interrupts playback",
   2500,
 );
 rms = 0;
-assert.equal(bargeStops, 1);
+assert.equal(bargeStops, bargeStarts);
 spoken[1].onend();
 await wait(420);
 assert.equal(recognitions.length, 4);

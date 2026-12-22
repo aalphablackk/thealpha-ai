@@ -157,14 +157,19 @@ test("acoustic detector fails closed if echo cancellation isn't confirmed and re
       },
     },
   });
-  globalThis.AudioContext = class {};
+  globalThis.AudioContext = class {
+    state = "running";
+    async close() {
+      this.state = "closed";
+    }
+  };
   try {
     const control = new AbortController();
     await assert.rejects(
       listenForInterruption(control.signal, () =>
         assert.fail("unsafe detection"),
       ),
-      /Echo cancellation/,
+      /echo cancellation/i,
     );
     assert.equal(stopped, 1);
   } finally {
@@ -174,4 +179,46 @@ test("acoustic detector fails closed if echo cancellation isn't confirmed and re
     if (oldAudio === undefined) delete globalThis.AudioContext;
     else globalThis.AudioContext = oldAudio;
   }
+});
+
+test("default local VAD responds to quiet sustained speech, rejects short spikes", () => {
+  const detect = createVoiceActivityDetector();
+  for (let at = 0; at <= 125; at += 25) assert.equal(detect(0.001, at), false);
+  assert.equal(detect(0.008, 150), false);
+  assert.equal(detect(0.001, 175), false);
+  for (let at = 200; at < 300; at += 25) assert.equal(detect(0.008, at), false);
+  assert.equal(detect(0.008, 300), true);
+});
+
+test("voice call can be prepared without starting recognition, then start once ready", async () => {
+  const { createCallLifecycle } = await import("../src/callLifecycle.ts");
+  let listens = 0;
+  const call = createCallLifecycle(
+    () => listens++,
+    () => {},
+    10,
+  );
+  call.start(false);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(listens, 0);
+  assert.ok(call.isActive());
+  call.next(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(listens, 1);
+  call.end();
+  call.next(0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(listens, 1);
+});
+
+test("ordinary questions or discussion do not trigger written sharing", () => {
+  for (const q of [
+    "I want you to tell me about Python",
+    "Explain Python",
+    "Hello?",
+    "How do I send that in chat?",
+    "What does ‘send that in chat’ mean?",
+    "Why did you send that in chat?",
+  ])
+    assert.equal(callShareIntent(q), null);
 });
