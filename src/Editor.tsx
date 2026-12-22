@@ -231,13 +231,19 @@ export default function Editor({
               type="button"
               disabled={busy}
               className="danger"
-              onClick={async e => {
-                const accepted=await confirmation.ask({
-                  title: "Delete "+v.kind.toLowerCase()+"?",
-                  description: "Permanently delete “"+v.title+"” from this workspace? This cannot be undone.",
-                  confirmLabel: "Delete record",
-                  destructive: true,
-                }, e.currentTarget);
+              onClick={async (e) => {
+                const accepted = await confirmation.ask(
+                  {
+                    title: "Delete " + v.kind.toLowerCase() + "?",
+                    description:
+                      "Permanently delete “" +
+                      v.title +
+                      "” from this workspace? This cannot be undone.",
+                    confirmLabel: "Delete record",
+                    destructive: true,
+                  },
+                  e.currentTarget,
+                );
                 if (accepted) await act(remove);
               }}
             >

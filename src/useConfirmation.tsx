@@ -15,14 +15,18 @@ type Pending = Confirmation & {
 
 // HTMLDialogElement is styled by the app, not window.confirm. A modal prevents
 // background interaction, defaults focus to Cancel, and traps keyboard focus.
-function ConfirmationDialog({ request, settle }: {
+function ConfirmationDialog({
+  request,
+  settle,
+}: {
   request: Pending;
   settle: (accepted: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const accept = useRef<HTMLButtonElement>(null);
-  const label = useId(), details = useId();
+  const label = useId(),
+    details = useId();
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
@@ -38,7 +42,9 @@ function ConfirmationDialog({ request, settle }: {
       if (el.open) el.close();
       setTimeout(() => {
         // The originating form may disappear when the approved action succeeds.
-        const target = request.origin?.isConnected ? request.origin : request.focusFallback;
+        const target = request.origin?.isConnected
+          ? request.origin
+          : request.focusFallback;
         if (target?.isConnected) target.focus();
       }, 0);
     };
@@ -67,7 +73,8 @@ function ConfirmationDialog({ request, settle }: {
           event.preventDefault();
           event.stopPropagation();
           const current = document.activeElement;
-          const next = current === cancel.current ? accept.current : cancel.current;
+          const next =
+            current === cancel.current ? accept.current : cancel.current;
           next?.focus();
         }
       }}
@@ -75,13 +82,24 @@ function ConfirmationDialog({ request, settle }: {
       <h2 id={label}>{request.title}</h2>
       <p id={details}>{request.description}</p>
       <div className="confirmation-actions">
-        <button ref={cancel} type="button" className="secondary" onClick={() => settle(false)}>Cancel</button>
+        <button
+          ref={cancel}
+          type="button"
+          className="secondary"
+          onClick={() => settle(false)}
+        >
+          Cancel
+        </button>
         <button
           ref={accept}
           type="button"
-          className={request.destructive ? "danger confirmation-danger" : "primary"}
+          className={
+            request.destructive ? "danger confirmation-danger" : "primary"
+          }
           onClick={() => settle(true)}
-        >{request.confirmLabel}</button>
+        >
+          {request.confirmLabel}
+        </button>
       </div>
     </dialog>,
     document.body,
@@ -95,9 +113,13 @@ export function useConfirmation() {
 
   function ask(options: Confirmation, trigger?: HTMLElement): Promise<boolean> {
     if (pending.current) return Promise.resolve(false);
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       const active = document.activeElement;
-      const next = { ...options, origin: trigger ?? (active instanceof HTMLElement ? active : null), resolve };
+      const next = {
+        ...options,
+        origin: trigger ?? (active instanceof HTMLElement ? active : null),
+        resolve,
+      };
       pending.current = next;
       show(next);
     });
@@ -109,14 +131,19 @@ export function useConfirmation() {
     show(null);
     next.resolve(accepted);
   }
-  useEffect(() => () => {
-    // A route change/unmount is a cancellation, never implicit consent.
-    const next = pending.current;
-    pending.current = null;
-    next?.resolve(false);
-  }, []);
+  useEffect(
+    () => () => {
+      // A route change/unmount is a cancellation, never implicit consent.
+      const next = pending.current;
+      pending.current = null;
+      next?.resolve(false);
+    },
+    [],
+  );
   return {
     ask,
-    dialog: request ? <ConfirmationDialog request={request} settle={settle}/> : null,
+    dialog: request ? (
+      <ConfirmationDialog request={request} settle={settle} />
+    ) : null,
   };
 }

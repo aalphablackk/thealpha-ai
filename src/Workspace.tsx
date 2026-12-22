@@ -131,7 +131,10 @@ export default function Workspace({
     [loading, wait] = useState(false);
   const [now, tick] = useState(() => new Date()),
     [run, setRun] = useState<Item | null>(null);
-  const [modalNotice, setModalNotice] = useState<{text:string;error:boolean}|null>(null);
+  const [modalNotice, setModalNotice] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
   const modal = useRef<HTMLDialogElement>(null),
     today = dateKey(now);
   const selected = area === 0 || area === 5 ? day : today;
@@ -308,7 +311,9 @@ export default function Workspace({
     compose(text.slice(0, 3200));
     showChat();
     requestAnimationFrame(() => {
-      document.querySelector<HTMLTextAreaElement>(".ask textarea")?.focus({ preventScroll: true });
+      document
+        .querySelector<HTMLTextAreaElement>(".ask textarea")
+        ?.focus({ preventScroll: true });
     });
   }
   function toggle(i: Item) {
@@ -350,25 +355,33 @@ export default function Workspace({
           </button>
         </div>
         <nav className="chat-navigation" aria-label="Assistant navigation">
-          <button aria-current={chatHome ? "page" : undefined} onClick={showChat}>
+          <button
+            aria-current={chatHome ? "page" : undefined}
+            onClick={showChat}
+          >
             <MessageCircle /> Chat
           </button>
-          <button aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
-            <ChevronDown className={toolsOpen ? "disclosure-open" : ""} /> Workspaces
+          <button
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen(!toolsOpen)}
+          >
+            <ChevronDown className={toolsOpen ? "disclosure-open" : ""} />{" "}
+            Workspaces
           </button>
-          {toolsOpen && areas.map((a, n) => {
-            const Icon = icons[n];
-            return (
-              <button
-                key={a}
-                aria-current={!chatHome && area === n ? "page" : undefined}
-                onClick={() => navigate(n)}
-              >
-                <Icon />
-                {a}
-              </button>
-            );
-          })}
+          {toolsOpen &&
+            areas.map((a, n) => {
+              const Icon = icons[n];
+              return (
+                <button
+                  key={a}
+                  aria-current={!chatHome && area === n ? "page" : undefined}
+                  onClick={() => navigate(n)}
+                >
+                  <Icon />
+                  {a}
+                </button>
+              );
+            })}
         </nav>
         <div className="grow" />
         <button
@@ -424,420 +437,428 @@ export default function Workspace({
           </div>
         </header>
         {error && <p className="error">{error}</p>}
-        {!chatHome && <div className="row title">
-          <div>
-            <h1>
-              {area === 0
-                ? "Good " +
-                  (now.getHours() < 12
-                    ? "morning"
-                    : now.getHours() < 17
-                      ? "afternoon"
-                      : "evening") +
-                  ", " +
-                  name.split(" ")[0]
-                : areas[area]}
-            </h1>
-            <p>{descriptions[area]}</p>
+        {!chatHome && (
+          <div className="row title">
+            <div>
+              <h1>
+                {area === 0
+                  ? "Good " +
+                    (now.getHours() < 12
+                      ? "morning"
+                      : now.getHours() < 17
+                        ? "afternoon"
+                        : "evening") +
+                    ", " +
+                    name.split(" ")[0]
+                  : areas[area]}
+              </h1>
+              <p>{descriptions[area]}</p>
+            </div>
+            <button className="primary" onClick={() => add()}>
+              <Plus />
+              Add {(filter === "All" ? kinds[area][0] : filter).toLowerCase()}
+            </button>
           </div>
-          <button className="primary" onClick={() => add()}>
-            <Plus />
-            Add {(filter === "All" ? kinds[area][0] : filter).toLowerCase()}
-          </button>
-        </div>}
+        )}
         <div className={"layout " + (chatHome ? "chat-layout" : "")}>
-          {!chatHome && <section className="content">
-            {area === 4 && (
-              <CareerPanel
-                career={career}
-                items={items}
-                open={open}
-                discuss={toAssistant}
-              />
-            )}
-            {area === 0 && career.state?.latest && (
-              <div className="card row careers">
-                <div>
-                  <h3>
-                    Career Hub · {career.state.latest.matches.length} matches
-                  </h3>
-                  <small>
-                    Last search{" "}
-                    {new Date(career.state.latest.at).toLocaleString()}
-                  </small>
-                </div>
-                <button className="link" onClick={() => navigate(4)}>
-                  View results
-                </button>
-              </div>
-            )}
-            {area === 0 ? (
-              <div className="metrics">
-                {(
-                  [
-                    [
-                      progress + "/" + dayItems.length,
-                      "Completed",
-                      CheckCircle2,
-                    ],
-                    [
-                      dayItems.filter((i) => i.priority === "High" && !done(i))
-                        .length,
-                      "High priority",
-                      Flag,
-  MessageCircle,
-  ChevronDown,
-                    ],
-                    [
-                      dayItems.filter((i) => i.start).length,
-                      "Time blocks",
-                      Clock3,
-                    ],
-                  ] as const
-                ).map(([num, title, Icon]) => (
-                  <div className="card metric" key={title}>
-                    <Icon />
-                    <strong>{num}</strong>
-                    <small>{title}</small>
+          {!chatHome && (
+            <section className="content">
+              {area === 4 && (
+                <CareerPanel
+                  career={career}
+                  items={items}
+                  open={open}
+                  discuss={toAssistant}
+                />
+              )}
+              {area === 0 && career.state?.latest && (
+                <div className="card row careers">
+                  <div>
+                    <h3>
+                      Career Hub · {career.state.latest.matches.length} matches
+                    </h3>
+                    <small>
+                      Last search{" "}
+                      {new Date(career.state.latest.at).toLocaleString()}
+                    </small>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="card types">
-                <div className="row">
-                  <h2>Quick create</h2>
-                  <span>
-                    {stat.length}{" "}
-                    {area === 5
-                      ? "this week"
-                      : stat.length === 1
-                        ? "record"
-                        : "records"}
-                  </span>
-                </div>
-                <div className="quick">
-                  {kinds[area].map((k) => (
-                    <button onClick={() => add(k)} key={k}>
-                      <Plus />
-                      {k}
-                    </button>
-                  ))}
-                </div>
-                {(area === 2 || area === 3) && (
-                  <form
-                    className="repo"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      wait(true);
-                      void perform(async () => {
-                        open(await fetchProject(repo));
-                        path("");
-                      }).finally(() => wait(false));
-                    }}
-                  >
-                    <input
-                      aria-label="Public GitHub repository"
-                      placeholder="GitHub owner/repository"
-                      value={repo}
-                      required
-                      onChange={(e) => path(e.target.value)}
-                    />
-                    <button className="secondary" disabled={loading}>
-                      {loading ? "Loading…" : "Import project"}
-                    </button>
-                  </form>
-                )}
-              </div>
-            )}
-            {(area === 0 || area === 5) && (
-              <div className="card dates">
-                <div className="row">
-                  <h2>
-                    {area === 5
-                      ? "Week of " + label(days[0])
-                      : day === today
-                        ? "Today’s plan"
-                        : label(day)}
-                  </h2>
-                  <div className="tools">
-                    <button
-                      aria-label="Previous week"
-                      onClick={() => go(move(day, -7))}
-                    >
-                      <ChevronLeft />
-                    </button>
-                    <button
-                      onClick={() => {
-                        go(today);
-                        showAll(false);
-                      }}
-                    >
-                      Today
-                    </button>
-                    <button
-                      aria-label="Next week"
-                      onClick={() => go(move(day, 7))}
-                    >
-                      <ChevronRight />
-                    </button>
-                  </div>
-                </div>
-                {area === 0 ? (
-                  <div className="week">
-                    {days.map((d, n) => (
-                      <button
-                        className={d === day && !all ? "selected" : ""}
-                        key={d}
-                        onClick={() => {
-                          go(d);
-                          showAll(false);
-                        }}
-                      >
-                        <small>
-                          {"Mon Tue Wed Thu Fri Sat Sun".split(" ")[n]}
-                        </small>
-                        <b>{Number(d.slice(-2))}</b>
-                        <i
-                          className={
-                            items.some(
-                              (v) => v.area === 0 && v.date === d && !done(v),
-                            )
-                              ? "dot"
-                              : ""
-                          }
-                        />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <>
-                    <p>
-                      {weeklyTotal} daily {weeklyTotal === 1 ? "item" : "items"}
-                      completed this week
-                    </p>
-                    <div className="bars">
-                      {bars.map((b, i) => (
-                        <div key={b.date}>
-                          {b.count}
-                          <i
-                            style={{
-                              height:
-                                4 +
-                                (76 * b.count) /
-                                  Math.max(1, ...bars.map((b) => b.count)),
-                            }}
-                          />
-                          <small>
-                            {"Mon Tue Wed Thu Fri Sat Sun".split(" ")[i]}
-                          </small>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-            <article className="card list">
-              <div className="row">
-                <h2>
-                  {
-                    [
-                      "Agenda",
-                      "Study library",
-                      "Project records",
-                      "Workflows and tools",
-                      "Career records",
-                      "Reviews and goals",
-                    ][area]
-                  }{" "}
-                  <small>{records.length}</small>
-                </h2>
-                {(area === 0 || area === 5) && (
-                  <button className="link" onClick={() => showAll(!all)}>
-                    {all ? "Selected period" : "All dates"}
-                  </button>
-                )}
-              </div>
-              <div className="filters">
-                <div>
-                  <Search />
-                  <input
-                    aria-label="Search records"
-                    value={query}
-                    placeholder="Search records"
-                    onChange={(e) => search(e.target.value)}
-                  />
-                </div>
-                <select
-                  aria-label="Filter type"
-                  value={filter}
-                  onChange={(e) => kind(e.target.value)}
-                >
-                  <option value="All">All types</option>
-                  {kinds[area].map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-              </div>
-              {!records.length && (
-                <div className="empty">
-                  <BookOpen />
-                  <h3>
-                    {query || filter !== "All"
-                      ? "No matching records"
-                      : "Nothing here yet"}
-                  </h3>
-                  <button
-                    className="link"
-                    onClick={() => {
-                      if (query || filter !== "All") {
-                        search("");
-                        kind("All");
-                      } else add();
-                    }}
-                  >
-                    {query || filter !== "All"
-                      ? "Reset filters"
-                      : "Create your first " + kinds[area][0].toLowerCase()}
+                  <button className="link" onClick={() => navigate(4)}>
+                    View results
                   </button>
                 </div>
               )}
-              {records.map((v) => (
-                <div key={v.id} className="record">
-                  <div className="line">
-                    {statuses(v.kind).includes("Done") || v.kind === "Bug" ? (
-                      <button
-                        className="checkbox"
-                        aria-label={"Complete " + v.title}
-                        aria-pressed={done(v)}
-                        onClick={() => toggle(v)}
-                      >
-                        {done(v) && <Check />}
+              {area === 0 ? (
+                <div className="metrics">
+                  {(
+                    [
+                      [
+                        progress + "/" + dayItems.length,
+                        "Completed",
+                        CheckCircle2,
+                      ],
+                      [
+                        dayItems.filter(
+                          (i) => i.priority === "High" && !done(i),
+                        ).length,
+                        "High priority",
+                        Flag,
+                        MessageCircle,
+                        ChevronDown,
+                      ],
+                      [
+                        dayItems.filter((i) => i.start).length,
+                        "Time blocks",
+                        Clock3,
+                      ],
+                    ] as const
+                  ).map(([num, title, Icon]) => (
+                    <div className="card metric" key={title}>
+                      <Icon />
+                      <strong>{num}</strong>
+                      <small>{title}</small>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="card types">
+                  <div className="row">
+                    <h2>Quick create</h2>
+                    <span>
+                      {stat.length}{" "}
+                      {area === 5
+                        ? "this week"
+                        : stat.length === 1
+                          ? "record"
+                          : "records"}
+                    </span>
+                  </div>
+                  <div className="quick">
+                    {kinds[area].map((k) => (
+                      <button onClick={() => add(k)} key={k}>
+                        <Plus />
+                        {k}
                       </button>
-                    ) : null}
-                    <button
-                      className={"recordName " + (done(v) ? "finished" : "")}
-                      onClick={() => open(v)}
+                    ))}
+                  </div>
+                  {(area === 2 || area === 3) && (
+                    <form
+                      className="repo"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        wait(true);
+                        void perform(async () => {
+                          open(await fetchProject(repo));
+                          path("");
+                        }).finally(() => wait(false));
+                      }}
                     >
-                      <strong>{v.title}</strong>
-                      <small>
-                        {[
-                          v.start && v.start + " – " + v.finish,
-                          (all || area !== 0) && label(v.date),
-                          area !== 0 && v.kind,
-                          v.group,
-                          area !== 0 && v.status,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
+                      <input
+                        aria-label="Public GitHub repository"
+                        placeholder="GitHub owner/repository"
+                        value={repo}
+                        required
+                        onChange={(e) => path(e.target.value)}
+                      />
+                      <button className="secondary" disabled={loading}>
+                        {loading ? "Loading…" : "Import project"}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+              {(area === 0 || area === 5) && (
+                <div className="card dates">
+                  <div className="row">
+                    <h2>
+                      {area === 5
+                        ? "Week of " + label(days[0])
+                        : day === today
+                          ? "Today’s plan"
+                          : label(day)}
+                    </h2>
+                    <div className="tools">
+                      <button
+                        aria-label="Previous week"
+                        onClick={() => go(move(day, -7))}
+                      >
+                        <ChevronLeft />
+                      </button>
+                      <button
+                        onClick={() => {
+                          go(today);
+                          showAll(false);
+                        }}
+                      >
+                        Today
+                      </button>
+                      <button
+                        aria-label="Next week"
+                        onClick={() => go(move(day, 7))}
+                      >
+                        <ChevronRight />
+                      </button>
+                    </div>
+                  </div>
+                  {area === 0 ? (
+                    <div className="week">
+                      {days.map((d, n) => (
+                        <button
+                          className={d === day && !all ? "selected" : ""}
+                          key={d}
+                          onClick={() => {
+                            go(d);
+                            showAll(false);
+                          }}
+                        >
+                          <small>
+                            {"Mon Tue Wed Thu Fri Sat Sun".split(" ")[n]}
+                          </small>
+                          <b>{Number(d.slice(-2))}</b>
+                          <i
+                            className={
+                              items.some(
+                                (v) => v.area === 0 && v.date === d && !done(v),
+                              )
+                                ? "dot"
+                                : ""
+                            }
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <>
+                      <p>
+                        {weeklyTotal} daily{" "}
+                        {weeklyTotal === 1 ? "item" : "items"}
+                        completed this week
+                      </p>
+                      <div className="bars">
+                        {bars.map((b, i) => (
+                          <div key={b.date}>
+                            {b.count}
+                            <i
+                              style={{
+                                height:
+                                  4 +
+                                  (76 * b.count) /
+                                    Math.max(1, ...bars.map((b) => b.count)),
+                              }}
+                            />
+                            <small>
+                              {"Mon Tue Wed Thu Fri Sat Sun".split(" ")[i]}
+                            </small>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              <article className="card list">
+                <div className="row">
+                  <h2>
+                    {
+                      [
+                        "Agenda",
+                        "Study library",
+                        "Project records",
+                        "Workflows and tools",
+                        "Career records",
+                        "Reviews and goals",
+                      ][area]
+                    }{" "}
+                    <small>{records.length}</small>
+                  </h2>
+                  {(area === 0 || area === 5) && (
+                    <button className="link" onClick={() => showAll(!all)}>
+                      {all ? "Selected period" : "All dates"}
                     </button>
-                    <small className={"badge " + v.priority}>
-                      {v.priority}
-                    </small>
+                  )}
+                </div>
+                <div className="filters">
+                  <div>
+                    <Search />
+                    <input
+                      aria-label="Search records"
+                      value={query}
+                      placeholder="Search records"
+                      onChange={(e) => search(e.target.value)}
+                    />
+                  </div>
+                  <select
+                    aria-label="Filter type"
+                    value={filter}
+                    onChange={(e) => kind(e.target.value)}
+                  >
+                    <option value="All">All types</option>
+                    {kinds[area].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                </div>
+                {!records.length && (
+                  <div className="empty">
+                    <BookOpen />
+                    <h3>
+                      {query || filter !== "All"
+                        ? "No matching records"
+                        : "Nothing here yet"}
+                    </h3>
                     <button
-                      aria-label={"Edit " + v.title}
-                      onClick={() => open(v)}
+                      className="link"
+                      onClick={() => {
+                        if (query || filter !== "All") {
+                          search("");
+                          kind("All");
+                        } else add();
+                      }}
                     >
-                      <Pencil />
+                      {query || filter !== "All"
+                        ? "Reset filters"
+                        : "Create your first " + kinds[area][0].toLowerCase()}
                     </button>
                   </div>
-                  {area !== 0 && v.notes && (
-                    <p className="excerpt">{v.notes}</p>
-                  )}
-                  {area === 5 && (
-                    <div>
-                      <p>
-                        {v.actual} of {v.target}{" "}
-                        {v.target > 0 &&
-                          " · " + Math.round((100 * v.actual) / v.target) + "%"}
-                      </p>
-                      <p>{v.plan}</p>
-                    </div>
-                  )}
-                  {area !== 0 && (
-                    <div className="inline">
-                      {v.link && safeLink(v.link) && (
-                        <a target="_blank" rel="noreferrer" href={v.link}>
-                          Open link <ArrowUpRight />
-                        </a>
-                      )}
-                      {v.kind === "Task workflow" && (
-                        <button onClick={() => setRun(v)}>
-                          <Play />
-                          Run workflow
-                        </button>
-                      )}
-                      {v.kind === "Script" && (
+                )}
+                {records.map((v) => (
+                  <div key={v.id} className="record">
+                    <div className="line">
+                      {statuses(v.kind).includes("Done") || v.kind === "Bug" ? (
                         <button
-                          onClick={() =>
-                            perform(async () => {
-                              await navigator.clipboard.writeText(v.notes);
-                              notice("Script copied.");
-                            })
-                          }
+                          className="checkbox"
+                          aria-label={"Complete " + v.title}
+                          aria-pressed={done(v)}
+                          onClick={() => toggle(v)}
                         >
-                          <Copy />
-                          Copy
+                          {done(v) && <Check />}
                         </button>
-                      )}
-                      {["CV", "Script", "Note", "Weekly review"].includes(
-                        v.kind,
-                      ) && (
+                      ) : null}
+                      <button
+                        className={"recordName " + (done(v) ? "finished" : "")}
+                        onClick={() => open(v)}
+                      >
+                        <strong>{v.title}</strong>
+                        <small>
+                          {[
+                            v.start && v.start + " – " + v.finish,
+                            (all || area !== 0) && label(v.date),
+                            area !== 0 && v.kind,
+                            v.group,
+                            area !== 0 && v.status,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                      </button>
+                      <small className={"badge " + v.priority}>
+                        {v.priority}
+                      </small>
+                      <button
+                        aria-label={"Edit " + v.title}
+                        onClick={() => open(v)}
+                      >
+                        <Pencil />
+                      </button>
+                    </div>
+                    {area !== 0 && v.notes && (
+                      <p className="excerpt">{v.notes}</p>
+                    )}
+                    {area === 5 && (
+                      <div>
+                        <p>
+                          {v.actual} of {v.target}{" "}
+                          {v.target > 0 &&
+                            " · " +
+                              Math.round((100 * v.actual) / v.target) +
+                              "%"}
+                        </p>
+                        <p>{v.plan}</p>
+                      </div>
+                    )}
+                    {area !== 0 && (
+                      <div className="inline">
+                        {v.link && safeLink(v.link) && (
+                          <a target="_blank" rel="noreferrer" href={v.link}>
+                            Open link <ArrowUpRight />
+                          </a>
+                        )}
+                        {v.kind === "Task workflow" && (
+                          <button onClick={() => setRun(v)}>
+                            <Play />
+                            Run workflow
+                          </button>
+                        )}
+                        {v.kind === "Script" && (
+                          <button
+                            onClick={() =>
+                              perform(async () => {
+                                await navigator.clipboard.writeText(v.notes);
+                                notice("Script copied.");
+                              })
+                            }
+                          >
+                            <Copy />
+                            Copy
+                          </button>
+                        )}
+                        {["CV", "Script", "Note", "Weekly review"].includes(
+                          v.kind,
+                        ) && (
+                          <button
+                            onClick={() =>
+                              download(
+                                v.kind + ".txt",
+                                [v.title, v.notes, v.plan]
+                                  .filter(Boolean)
+                                  .join("\n\n"),
+                              )
+                            }
+                          >
+                            <Download />
+                            Text
+                          </button>
+                        )}
                         <button
                           onClick={() =>
-                            download(
-                              v.kind + ".txt",
-                              [v.title, v.notes, v.plan]
-                                .filter(Boolean)
-                                .join("\n\n"),
+                            toAssistant(
+                              v.kind === "AI workflow"
+                                ? v.notes
+                                : prompts[v.area] +
+                                    "\n" +
+                                    [
+                                      v.title,
+                                      v.notes,
+                                      v.plan,
+                                      v.target ? v.actual + "/" + v.target : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join("\n"),
                             )
                           }
                         >
-                          <Download />
-                          Text
+                          <AudioLines />
+                          Ask Alpha
                         </button>
-                      )}
-                      <button
-                        onClick={() =>
-                          toAssistant(
-                            v.kind === "AI workflow"
-                              ? v.notes
-                              : prompts[v.area] +
-                                  "\n" +
-                                  [
-                                    v.title,
-                                    v.notes,
-                                    v.plan,
-                                    v.target ? v.actual + "/" + v.target : "",
-                                  ]
-                                    .filter(Boolean)
-                                    .join("\n"),
-                          )
-                        }
-                      >
-                        <AudioLines />
-                        Ask Alpha
-                      </button>
-                      <button
-                        onClick={() =>
-                          open({
-                            ...blank(0),
-                            title: v.title,
-                            group: v.group,
-                            link: v.link,
-                            priority: v.priority,
-                          })
-                        }
-                      >
-                        Plan task
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </article>
-          </section>}
+                        <button
+                          onClick={() =>
+                            open({
+                              ...blank(0),
+                              title: v.title,
+                              group: v.group,
+                              link: v.link,
+                              priority: v.priority,
+                            })
+                          }
+                        >
+                          Plan task
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </article>
+            </section>
+          )}
           <Assistant
             backend={backend}
             chatHome={chatHome}
@@ -873,7 +894,7 @@ export default function Workspace({
       <dialog
         ref={modal}
         aria-labelledby="workspace-dialog-title"
-        onCancel={event => {
+        onCancel={(event) => {
           event.preventDefault();
           if (loading) return;
           setRun(null);
@@ -881,7 +902,9 @@ export default function Workspace({
         }}
       >
         <div className="row">
-          <h2 id="workspace-dialog-title">{run ? "Create today’s tasks" : "Workspace settings"}</h2>
+          <h2 id="workspace-dialog-title">
+            {run ? "Create today’s tasks" : "Workspace settings"}
+          </h2>
           <button
             aria-label="Close"
             disabled={loading}
@@ -901,27 +924,34 @@ export default function Workspace({
             </p>
             <pre>{run.notes}</pre>
             <div className="confirmation-actions">
-            <button type="button" className="secondary" disabled={loading} onClick={()=>setRun(null)}>Cancel</button>
-            <button
-              disabled={loading}
-              className="primary"
-              onClick={async () => {
-                wait(true);
-                setModalNotice(null);
-                try {
-                  await write(workflow(run, today));
-                  setRun(null);
-                  navigate(0);
-                  notice("Tasks created.");
-                } catch (e) {
-                  setModalNotice({text:(e as Error).message,error:true});
-                } finally {
-                  wait(false);
-                }
-              }}
-            >
-              {loading ? "Creating…" : "Create tasks"}
-            </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={loading}
+                onClick={() => setRun(null)}
+              >
+                Cancel
+              </button>
+              <button
+                disabled={loading}
+                className="primary"
+                onClick={async () => {
+                  wait(true);
+                  setModalNotice(null);
+                  try {
+                    await write(workflow(run, today));
+                    setRun(null);
+                    navigate(0);
+                    notice("Tasks created.");
+                  } catch (e) {
+                    setModalNotice({ text: (e as Error).message, error: true });
+                  } finally {
+                    wait(false);
+                  }
+                }}
+              >
+                {loading ? "Creating…" : "Create tasks"}
+              </button>
             </div>
           </>
         ) : (
@@ -939,9 +969,15 @@ export default function Workspace({
                     setModalNotice(null);
                     try {
                       await sendEmailVerification(user);
-                      setModalNotice({text:"Verification email sent. Check your inbox.",error:false});
+                      setModalNotice({
+                        text: "Verification email sent. Check your inbox.",
+                        error: false,
+                      });
                     } catch {
-                      setModalNotice({text:"Could not send verification. Try again later.",error:true});
+                      setModalNotice({
+                        text: "Could not send verification. Try again later.",
+                        error: true,
+                      });
                     } finally {
                       wait(false);
                     }
@@ -970,7 +1006,14 @@ export default function Workspace({
             </>
           )
         )}
-        {modalNotice && <p className={modalNotice.error ? "error" : "hint"} role={modalNotice.error ? "alert" : "status"}>{modalNotice.text}</p>}
+        {modalNotice && (
+          <p
+            className={modalNotice.error ? "error" : "hint"}
+            role={modalNotice.error ? "alert" : "status"}
+          >
+            {modalNotice.text}
+          </p>
+        )}
       </dialog>
       {msg && (
         <div role="status" className="toast">

@@ -113,13 +113,17 @@ function ProfileForm({ career, close }: { career: Career; close: () => void }) {
               type="button"
               className="danger"
               disabled={career.busy}
-              onClick={async e => {
-                const accepted = await confirmation.ask({
-                  title: "Remove opportunity search?",
-                  description: "This removes the search profile, schedule and results. Saved applications will stay.",
-                  confirmLabel: "Remove search",
-                  destructive: true,
-                }, e.currentTarget);
+              onClick={async (e) => {
+                const accepted = await confirmation.ask(
+                  {
+                    title: "Remove opportunity search?",
+                    description:
+                      "This removes the search profile, schedule and results. Saved applications will stay.",
+                    confirmLabel: "Remove search",
+                    destructive: true,
+                  },
+                  e.currentTarget,
+                );
                 if (accepted && (await career.clear())) close();
               }}
             >

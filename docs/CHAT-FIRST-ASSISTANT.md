@@ -1,6 +1,6 @@
 # Alpha AI — chat-first personal assistant roadmap
 
-Date: 22 December 2026. Status: Phase 1 accepted and merged to main; Phase 2 review branch implements streamed model adapters and a foreground voice-call prototype. Live model, acoustic interruption and device acceptance remain open. Other phases are proposed, no deployment.
+Date: 22 December 2026. Status: Phase 1 accepted and merged to main; Phase 2 review branch implements streamed model adapters and private foreground voice calls with experimental local speech-energy interruption. Owner reported a local cloud-model response; real acoustic/device acceptance remains open. Other phases are proposed, no deployment.
 Baseline: [42360c5](https://github.com/aalphablackk/thealpha-ai/commit/42360c5f3e126ed3edbb6d9df18387ac20ccf3f0) on feature/career-digests-and-voice. Preserve existing functional career, Firebase, local-command and workspace code. Do not merge or deploy this planning branch without owner review.
 
 ## Product vision
