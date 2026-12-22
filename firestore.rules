@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function owner(uid) {
+    return request.auth != null && request.auth.uid == uid;
+  }
+  function text(v,n) { return v is string && v.size() <= n; }
+  function valid(v,id) {
+   return v.keys().hasOnly(['id','area','kind','title','date','start','finish','notes','priority','status','link','group','actual','target','plan','updated','completed'])
+    && v.id == id && v.area is int && v.area >= 0 && v.area <= 5
+    && text(v.title,240) && v.title.size()>0 && text(v.kind,40)
+    && v.date is string && v.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+    && text(v.start,5) && text(v.finish,5) && text(v.notes,24000)
+    && v.priority in ['High','Medium','Low'] && text(v.status,30)
+    && text(v.link,1200) && (v.link=='' || v.link.matches('https://.*'))
+    && text(v.group,200) && v.actual is number && v.target is number
+    && text(v.plan,3000) && v.updated is int && text(v.completed,10);
+  }
+  match /users/{uid}/items/{id} {
+   allow read, delete: if owner(uid);
+   allow create, update: if owner(uid) && valid(request.resource.data,id);
+  }
+ }
+}

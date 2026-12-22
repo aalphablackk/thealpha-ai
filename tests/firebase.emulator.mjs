@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { initializeApp, deleteApp } from "firebase/app";
+import {
+  getAuth,
+  connectAuthEmulator,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+} from "firebase/auth";
+import {
+  getFirestore,
+  connectFirestoreEmulator,
+  setDoc,
+  getDocFromServer,
+  doc,
+  deleteDoc,
+  collection,
+  getDocsFromServer,
+  writeBatch,
+  terminate,
+} from "firebase/firestore";
+import { blank } from "../src/model.ts";
+test("Auth, reset, verification, private records and isolation", async (t) => {
+  const app = initializeApp({
+    projectId: "demo-alpha",
+    apiKey: "demo-alpha-key",
+  });
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  t.after(async () => {
+    await terminate(db);
+    await deleteApp(app);
+  });
+  const email = crypto.randomUUID() + "@example.test",
+    password = crypto.randomUUID();
+  const { user } = await createUserWithEmailAndPassword(auth, email, password);
+  await sendEmailVerification(user);
+  const items = collection(db, "users", user.uid, "items");
+  const batch = writeBatch(db);
+  const records = Array.from({ length: 6 }, (_, i) => ({
+    ...blank(i),
+    title: "Test " + i,
+  }));
+  for (const x of records) batch.set(doc(items, x.id), x);
+  await batch.commit();
+  const ref = doc(items, records[0].id);
+  assert.equal((await getDocsFromServer(items)).size, 6);
+  await assert.rejects(setDoc(ref, { ...records[0], extra: true }), {
+    code: "permission-denied",
+  });
+  await assert.rejects(setDoc(ref, { ...records[0], area: 6 }), {
+    code: "permission-denied",
+  });
+  await signOut(auth);
+  await assert.rejects(getDocFromServer(ref), { code: "permission-denied" });
+  await sendPasswordResetEmail(auth, email);
+  await createUserWithEmailAndPassword(
+    auth,
+    crypto.randomUUID() + "@example.test",
+    password,
+  );
+  await assert.rejects(getDocFromServer(ref), { code: "permission-denied" });
+  await assert.rejects(getDocsFromServer(items), { code: "permission-denied" });
+  await assert.rejects(deleteDoc(ref), { code: "permission-denied" });
+  await assert.rejects(setDoc(ref, records[0]), { code: "permission-denied" });
+  await signOut(auth);
+  await signInWithEmailAndPassword(auth, email, password);
+  await setDoc(ref, { ...records[0], title: "Updated" });
+  assert.equal((await getDocFromServer(ref)).data().title, "Updated");
+  await deleteDoc(ref);
+  assert.equal((await getDocFromServer(ref)).exists(), false);
+});

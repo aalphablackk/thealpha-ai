@@ -1,0 +1,470 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  VolumeX,
+  Volume2,
+  Mic,
+  Send,
+  Settings2,
+  Square,
+  Timer,
+  X,
+  History,
+} from "lucide-react";
+import Core from "./Core";
+import { command, duration } from "./local";
+import { type Engine, loadEngine } from "./ai";
+import {
+  type Item,
+  blank,
+  done,
+  ordered,
+  dateKey,
+  hasKey,
+  summary,
+  prompts,
+  kinds,
+} from "./model";
+type Rec = {
+  start: () => void;
+  abort: () => void;
+  lang: string;
+  onresult: (e: { results: { transcript: string }[][] }) => void;
+  onerror: () => void;
+  onend: () => void;
+};
+type Win = Window & {
+  SpeechRecognition?: new () => Rec;
+  webkitSpeechRecognition?: new () => Rec;
+};
+type Entry = { q: string; a: string };
+export default function Assistant({
+  area,
+  items,
+  write,
+  draft,
+  compose,
+  uid,
+  newItem,
+}: {
+  area: number;
+  items: Item[];
+  write: (records: Item[]) => Promise<void>;
+  draft: string;
+  compose: (v: string) => void;
+  uid: string;
+  newItem: (i: Item) => void;
+}) {
+  const [busy, wait] = useState(false),
+    [mic, listen] = useState(false),
+    [sound, mute] = useState(false),
+    [talk, speaking] = useState(false);
+  const [engine, useEngine] = useState<Engine | null>(null),
+    [settings, show] = useState(false),
+    [notice, tip] = useState(""),
+    [history, expand] = useState(false);
+  const [messages, record] = useState<Entry[]>([]);
+  const [now, time] = useState(Date.now()),
+    [end, setEnd] = useState(() =>
+      Number(localStorage.getItem("timer." + uid) || 0),
+    );
+  const recognition = useRef<Rec | null>(null),
+    llm = useRef<Engine | null>(null),
+    mounted = useRef(true);
+  function stop() {
+    window.speechSynthesis?.cancel();
+    speaking(false);
+    recognition.current?.abort();
+    recognition.current = null;
+    listen(false);
+  }
+  function say(answer: string) {
+    stop();
+    if (!window.speechSynthesis) {
+      tip("Speech is unavailable on this device.");
+      return;
+    }
+    const u = new SpeechSynthesisUtterance(answer.slice(0, 1200));
+    u.onend = () => speaking(false);
+    u.onerror = () => speaking(false);
+    speaking(true);
+    speechSynthesis.speak(u);
+  }
+  useEffect(
+    () => () => {
+      mounted.current = false;
+      stop();
+      llm.current?.close();
+    },
+    [],
+  );
+  useEffect(() => {
+    localStorage.setItem("timer." + uid, String(end));
+    if (!end) return;
+    const tick = setInterval(() => {
+      time(Date.now());
+      if (Date.now() >= end) {
+        setEnd(0);
+        tip("Time’s up.");
+        if (sound) say("Time’s up.");
+      }
+    }, 500);
+    return () => clearInterval(tick);
+  }, [end, sound, uid]);
+  async function enable(native: boolean) {
+    wait(true);
+    tip("Preparing model…");
+    try {
+      const e = await loadEngine(native, tip);
+      if (!mounted.current) {
+        e.close();
+        return;
+      }
+      llm.current = e;
+      useEngine(e);
+      show(false);
+      tip("On-device AI is ready.");
+    } catch (err) {
+      tip((err as Error).message + " Local commands still work.");
+    } finally {
+      wait(false);
+    }
+  }
+  async function ask(value: string) {
+    const q = value.trim();
+    if (!q || busy) return;
+    if (hasKey(q)) {
+      tip("Remove credentials before asking.");
+      return;
+    }
+    stop();
+    tip("");
+    wait(true);
+    let a = "";
+    try {
+      const today = dateKey(),
+        tasks = ordered(items.filter((i) => i.area === 0 && i.date === today));
+      const result = command(
+        q,
+        tasks.map((i) => ({ name: i.title, done: done(i) })),
+        end,
+      );
+      const add = q.match(
+        /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
+      );
+      if (add) {
+        const area = kinds.findIndex((ks) =>
+          ks.some((k) => k.toLowerCase() === add[1].toLowerCase()),
+        );
+        const kind = kinds[area].find(
+          (k) => k.toLowerCase() === add[1].toLowerCase(),
+        )!;
+        await write([{ ...blank(area, today, kind), title: add[2] }]);
+        a = "Saved " + kind.toLowerCase() + ": " + add[2];
+      } else if (result) {
+        if (result.end !== undefined) {
+          time(Date.now());
+          setEnd(result.end);
+        }
+        if (result.tasks) {
+          const updates = result.tasks.flatMap((t, i) =>
+            !tasks[i]
+              ? [{ ...blank(0), title: t.name }]
+              : t.done !== done(tasks[i])
+                ? [{ ...tasks[i], status: "Done" }]
+                : [],
+          );
+          if (updates.length) await write(updates);
+        }
+        a = result.answer;
+      } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
+        a = summary(items, area, today);
+      else if (engine) {
+        const previous = messages
+          .slice(-2)
+          .map((m) => m.q + "\n" + m.a)
+          .join("\n")
+          .slice(-850);
+        a = await engine.ask(
+          (previous ? "Earlier messages:\n" + previous + "\n" : "") +
+            "Current request: " +
+            q.slice(0, 3200),
+        );
+      } else {
+        show(true);
+        tip("Enable a free local model for this question, then send it again.");
+        return;
+      }
+      record((prev) => [...prev.slice(-29), { q, a }]);
+      compose("");
+      expand(false);
+      if (sound && mounted.current) say(a);
+    } catch (e) {
+      tip((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  function toggle() {
+    if (mic || talk) {
+      stop();
+      return;
+    }
+    const w = window as Win,
+      R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!R) {
+      tip("Speech input unavailable. Type below instead.");
+      return;
+    }
+    try {
+      const r = new R();
+      recognition.current = r;
+      r.lang = "en-GB";
+      r.onresult = (e) => {
+        if (recognition.current === r) {
+          recognition.current = null;
+          listen(false);
+          compose(e.results[0][0].transcript);
+          tip("Check the transcript, then send.");
+        }
+      };
+      r.onend = () => listen(false);
+      r.onerror = () => {
+        listen(false);
+        if (recognition.current === r)
+          tip("Check your microphone permission and connection.");
+      };
+      r.start();
+      listen(true);
+    } catch {
+      listen(false);
+      tip("Microphone unavailable.");
+    }
+  }
+  const last = messages.at(-1);
+  return (
+    <aside id="assistant" className="assistant card">
+      <div className="row">
+        <strong>Alpha assistant</strong>
+        <div className="tools">
+          <button
+            title="Session history"
+            aria-label="Session history"
+            onClick={() => expand(!history)}
+          >
+            <History />
+          </button>
+          <button
+            title="Toggle spoken answers"
+            aria-label="Toggle spoken answers"
+            aria-pressed={sound}
+            onClick={() => {
+              stop();
+              mute(!sound);
+            }}
+          >
+            {sound ? <Volume2 /> : <VolumeX />}
+          </button>
+          <button
+            title="On-device AI"
+            aria-label="On-device AI"
+            onClick={() => show(!settings)}
+          >
+            <Settings2 />
+          </button>
+        </div>
+      </div>
+      {!settings && (
+        <button
+          className={"orb " + (last ? "small" : "")}
+          disabled={busy}
+          onClick={toggle}
+          aria-label="Voice input"
+        >
+          <Core active={mic || talk || busy} />
+        </button>
+      )}
+      <button className="state" onClick={() => show(!settings)}>
+        {mic
+          ? "Listening"
+          : talk
+            ? "Speaking"
+            : busy
+              ? "Working"
+              : engine
+                ? "On-device AI"
+                : "Local commands"}
+      </button>
+      {settings && (
+        <section className="setup">
+          <h3>Free on-device AI</h3>
+          {engine ? (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                engine.close();
+                useEngine(null);
+                llm.current = null;
+                tip("");
+              }}
+            >
+              Unload model
+            </button>
+          ) : (
+            <>
+              <p>
+                Use your browser’s model or download Qwen 2.5 (1.5B) for WebGPU.
+                Both options may use over 1 GB of data and storage. No API key
+                required.
+              </p>
+              <button
+                className="primary full"
+                disabled={busy}
+                onClick={() => enable(true)}
+              >
+                Use browser AI
+              </button>
+              <button
+                className="secondary full"
+                disabled={busy}
+                onClick={() => enable(false)}
+              >
+                Load Qwen locally
+              </button>
+            </>
+          )}
+          <p>
+            Speech may use your browser’s online service. Voice input fills a
+            draft for you to check.
+          </p>
+          <button className="link" onClick={() => show(false)}>
+            Back to chat
+          </button>
+        </section>
+      )}
+      {notice && (
+        <p className="hint" role="status">
+          {notice}
+        </p>
+      )}
+      {end > 0 && (
+        <div className="countdown">
+          <Timer />
+          {duration(end - now)}
+          <button aria-label="Stop timer" onClick={() => setEnd(0)}>
+            <X />
+          </button>
+        </div>
+      )}
+      {!settings &&
+        (last ? (
+          <div className="answers" aria-live="polite">
+            {(history ? messages.slice().reverse() : [last]).map((m, i) => (
+              <section key={i}>
+                <b>{m.q}</b>
+                <p>{m.a}</p>
+                <button
+                  className="link"
+                  onClick={() =>
+                    newItem({
+                      ...blank(1, dateKey(), "Note"),
+                      title: m.q.slice(0, 140),
+                      notes: m.a.slice(0, 24000),
+                    })
+                  }
+                >
+                  Save as note
+                </button>
+              </section>
+            ))}
+            {history && (
+              <button
+                className="link"
+                onClick={() => {
+                  record([]);
+                  expand(false);
+                }}
+              >
+                Clear session history
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <h2>How can I help?</h2>
+            <p>Try “add task check my inbox” or “add bug fix navigation”.</p>
+          </>
+        ))}
+      <form
+        className="ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask(draft);
+        }}
+      >
+        <button
+          type="button"
+          aria-label="Microphone"
+          disabled={busy}
+          onClick={toggle}
+        >
+          {mic || talk ? <Square /> : <Mic />}
+        </button>
+        <textarea
+          rows={draft.length > 60 ? 4 : 1}
+          aria-label="Ask Alpha"
+          maxLength={3200}
+          disabled={busy}
+          value={draft}
+          placeholder="Ask Alpha…"
+          onChange={(e) => compose(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              ask(draft);
+            }
+          }}
+        />
+        <button
+          className="primary"
+          aria-label="Send"
+          disabled={!draft.trim() || busy}
+        >
+          <Send />
+        </button>
+      </form>
+      <div className="quick">
+        <button
+          disabled={busy}
+          onClick={() =>
+            ask(area === 0 ? "Daily briefing" : "Summarise this section")
+          }
+        >
+          {area === 0 ? "Daily briefing" : "Summarise"}
+        </button>
+        <button
+          disabled={busy}
+          onClick={() => ask(end ? "cancel timer" : "start a 25 minute timer")}
+        >
+          {end ? "Cancel timer" : "Focus 25 min"}
+        </button>
+        <button
+          disabled={busy}
+          onClick={() =>
+            compose(
+              prompts[area] +
+                "\n" +
+                summary(items, area, dateKey()).slice(0, 2200),
+            )
+          }
+        >
+          Draft prompt
+        </button>
+      </div>
+    </aside>
+  );
+}
