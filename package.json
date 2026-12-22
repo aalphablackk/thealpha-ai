@@ -10,16 +10,19 @@
     "preview": "vite preview",
     "dev:firebase": "vite --mode emulators",
     "test:firebase": "firebase emulators:exec --project demo-alpha --only auth,firestore \"node --test --test-force-exit tests/firebase.emulator.mjs\"",
-    "check": "npm test && npm run build"
+    "check": "npm test && npm run check:worker && npm run build",
+    "check:worker": "tsc -p worker"
   },
   "dependencies": {
     "@mlc-ai/web-llm": "^0.2.89",
     "firebase": "13.5.1",
+    "jose": "6.3.1",
     "lucide-react": "1.31.0",
     "react": "19.2.6",
     "react-dom": "19.2.6"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "typescript": "5.9.3",

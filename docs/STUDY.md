@@ -43,3 +43,10 @@ Read [local.ts](../src/local.ts), [Assistant.tsx](../src/Assistant.tsx) and [ai.
 ## 6. Review a real change
 
 Run `npm run check`. Read the first failing assertion before changing a test. Verify in the browser, run the emulator suite if persistence changed and use `git diff --check` before committing. Add a worklog entry with the revision, observed result and any remaining unknowns. Explain your change in three sentences as if handing it to another developer.
+
+## Career search lab
+
+1. Trace “Find jobs” through [conversation.ts](../src/conversation.ts), [Workspace.tsx](../src/Workspace.tsx) and [useCareer.ts](../src/career/useCareer.ts). Which branch avoids loading the language model? Which part decides whether to speak?
+2. In [career tests](../tests/career.test.mjs), change the example profile to match only one skill. Predict the order before running `node --test tests/career.test.mjs`. Compare your reasoning with [rank](../src/career/search.ts).
+3. Find the stale-write guard in [the Worker](../worker/index.ts). Explain what would happen if a user edited the schedule during a slow search. Add a test for two workers trying to write the same scheduled report.
+4. Restore your test fixtures. Confirm that the app can still store an application without a model, Worker or API key.

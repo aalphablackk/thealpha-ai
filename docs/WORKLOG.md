@@ -15,3 +15,33 @@
 - Upgraded Vite to 8.4.5 after the dependency review. Added local emulator mode, guarded offline writes, refined validation, cleared model context when clearing chat and checked calendar rollover. [Application and test revision](https://github.com/aalphablackk/thealpha-ai/commit/98084d3daa0860b6b5b9915acbd14f4ea3ec8af6).
 - Completed a clean install, 14 unit tests, TypeScript check, production build and the separate emulator suite. Reviewed phone and tablet layouts. The repeat dependency audit returned zero known vulnerabilities.
 - Documented the [deployment sequence](FIREBASE.md), [architecture](ARCHITECTURE.md), [repeatable checks](TESTING.md), [study exercises](STUDY.md) and [handoff](HANDOFF.md). The remaining release step is Firebase project setup and live acceptance by the deployer.
+
+## 22 December 2026 · Career discovery and speech
+
+- Branched `feature/career-digests-and-voice` from `main` at `156ff7e`. Pushed [31733ce](https://github.com/aalphablackk/thealpha-ai/commit/31733ce0a38f91afe8f963640393719709f5e135) for the application and tests. No merge, billing setup or deployment.
+- Added four career questions, location and remote filters, editable times, match explanations, original source links, tracker drafts and assistant commands. Voice drafts receive speech by default. A typed or edited message receives text.
+- Shared the ranker and schedule code with an optional Worker and D1. Added token verification, origin checks, opt-in and deletion. No Firestore rules or persisted workspace fields changed.
+- Ran 23 tests, the production build, dependency audit, Firebase emulator integration, local D1 schema and Worker dry run. Repeated installation and checks from the staged tree. The interface check used simulated feeds and speech. See [test boundaries](TESTING.md).
+- Next, verify real feeds and devices, then test two accounts and a closed-tab schedule on an operator-owned free deployment. See [handoff](HANDOFF.md) and [operations](CAREER.md).
+
+
+## 22 December 2026 · Phase 1 chat-first assistant
+
+- Owner approved the general-purpose [chat-first roadmap](CHAT-FIRST-ASSISTANT.md); docs merge into career/voice branch at `00dc658`.
+- Phase 1 branch preserves local commands, career search, timers, speech settings and workspaces. Chat is now the default after sign-in/demo; secondary workspaces are collapsed with a visible return-to-chat control.
+- Added bounded recent history UI; demo data is separate and persists locally; authenticated turns have owner-only Firestore paths/rules. Clear history is confirmation-gated. Unsuccessful storage leaves the existing reply in session instead of repeating the operation.
+- Added turn validation, ordering, bounded retrieval, corruption tolerance, and emulator access-control assertions. 26 unit tests, Worker type check and Vite production build passed. Firebase Auth/Firestore emulator suite also passed with CLI 14.27.0 and Java 21, including the new conversation isolation checks. Temporary production DOM simulation passed chat-first navigation, two turns, record creation, re-entry and confirmed clearing. The simulation is not real browser visual evidence.
+- Real browser access to the app's localhost was refused by the shared preview; system Chromium executable was unavailable and the Playwright browser download returned 403. Visual acceptance is outstanding. See [Phase 1 review](PHASE-1-CHAT-FIRST.md).
+- No live Firebase, Groq, external browser automation or production deployment. Review the PR, test locally and confirm before merging; start Phase 2 only after approval.
+
+## 22 December 2026 · Local review refinements
+
+- Owner tested Phase 1 locally and requested an audible timer, invisible chat scrollbar, automatic sending after silence, and the animated Alpha core always visible. Added a compact core, keyboard-accessible scrolling, three-tone timer chime with visual fallback, and explicit single-turn recognition with ~1.4 s silence handling, cancellation, manual edit fallback and duplicate protection.
+- Five new regression tests use fake recognition/audio interfaces: finalized multi-segment submission once, resumed speech postponing submission, cancellation/error/incomplete recognition preserving draft without sending, unavailable audio fallback and three scheduled tones. Total 31 tests, Worker and React typecheck and production build passed. No actual microphone, speaker, or browser rendering was verified here; owner device checks remain required. The earlier security emulator results apply to unchanged rules/history.
+- Phase 2 must support an opt-in continuing voice call, automatic turns, voice-driven barge-in, context retention and configurable model providers. This refinement does not claim duplex voice. Same review branch/PR, no merge or deployment.
+
+### Timer follow-up from owner testing
+- Owner confirmed the first timer sounded on their device, but wanted an alarm requiring acknowledgement. Replaced short chime with a continuous alternating Web Audio tone; Stop alarm (button or local command) silences it immediately. Prevent a new timer while an expired alarm is awaiting acknowledgement. Visual alert remains when sound is blocked; closing or signing out stops the sound.
+- Updated simulated audio regression to verify repeat start is idempotent, both audio nodes stop and disconnect, and another alarm can ring; added local command acknowledgement test. 32 unit tests and production build pass. Actual sustained playback remains for local device review.
+
+- Owner requested a hands-free “Hi, TheAlpha” wake phrase and call mode. Added Phase 2 acceptance criteria: call first, optional local wake detection with deliberate enable/disable, microphone visibility, no default background listening, no pre-trigger audio uploads, and no implied action approval. Documentation only; no new voice implementation or merge.

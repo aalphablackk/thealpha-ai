@@ -1,21 +1,21 @@
 # The Alpha Ai
 
-A personal workspace for learning, projects, applications and daily work. Use email and password on Firebase, or try the browser demo without an account. Your own Firebase deployment runs independently of ChatGPT.
+A chat-first personal assistant for learning, projects, applications and daily work. Start a conversation, then reveal the workspaces when you need them. Use email and password on Firebase, or try the browser demo without an account. Your own Firebase deployment runs independently of ChatGPT.
 
-[Deploy on Firebase Spark](docs/FIREBASE.md) · [Learn the code](docs/STUDY.md) · [Continue development](docs/HANDOFF.md) · [Test evidence](docs/TESTING.md)
+[Assistant roadmap](docs/CHAT-FIRST-ASSISTANT.md) · [Phase 1 review](docs/PHASE-1-CHAT-FIRST.md) · [Personalised job search and voice](docs/CAREER.md) · [Deploy on Firebase Spark](docs/FIREBASE.md) · [Learn the code](docs/STUDY.md) · [Continue development](docs/HANDOFF.md) · [Test evidence](docs/TESTING.md)
 
 ## See it locally
 
 Install Git and Node.js 24. Open a terminal in the parent folder where you want to keep the repository.
 
 ```sh
-git clone https://github.com/aalphablackk/thealpha-ai.git
+git clone --branch feature/career-digests-and-voice https://github.com/aalphablackk/thealpha-ai.git
 cd thealpha-ai
 npm ci
 npm run dev
 ```
 
-Open the URL Vite prints. Choose **Explore local demo**. In the assistant, send **add topic TypeScript generics**, then open Learning Hub. Choose **Plan task**, enter a time and save. Mark the task complete and check the Performance Tracker.
+Open the URL Vite prints. Choose **Explore local demo**. In the opening chat, send **add topic TypeScript generics**, then expand Workspaces and open Learning Hub. Choose **Plan task**, enter a time and save. Mark the task complete and check the Performance Tracker.
 
 Local demo data stays in this browser and does not transfer automatically to an account. For real accounts follow [Firebase setup](docs/FIREBASE.md). For local test accounts use [the emulator instructions](docs/TESTING.md).
 
@@ -27,21 +27,25 @@ Local demo data stays in this browser and does not transfer automatically to an 
 | 02 Learning Hub | Track topics, exercises and concepts, save assistant responses as notes and export notes as text. |
 | 03 Project Laboratory | Store specifications, milestones and bugs. Import public GitHub repository details into a draft for review. |
 | 04 Automation Centre | Run repeatable task lists, reuse AI prompts, document API integrations and store or copy scripts. |
-| 05 Career Hub | Keep CV text and portfolio links, track job and freelance applications from saved through interview and offer, and plan follow-ups. |
+| 05 Career Hub | Find jobs by role, skills and location. Schedule morning and evening searches. Save matches, track applications and keep CV text and portfolio links. |
 | 06 Performance Tracker | Review weekly completions, record target and actual values, compare outcomes and write improvement plans. |
 
 Select a record title or pencil to view the full contents or edit. Delete requires a second click. The account panel exports a JSON copy of all six sections. Store exports privately.
+
+## Career conversations
+
+Set your preferences in Career Hub. Ask **“Find jobs for me”**, then **“Why the first one?”**. Review the source on Jobicy or Arbeitnow and choose whether to save a draft application. Scheduled results appear in the app. A separate, optional [Worker on the free plan](docs/CAREER.md) lets opted-in accounts search with the tab closed.
 
 ## Assistant
 
 - **Built-in commands** work without any model. Try `daily briefing`, `show tasks`, `complete task 1`, `add bug Fix navigation`, `add job application Graduate engineer`, `summarise this section`, `set a timer for 10 minutes` and `cancel timer`. Check the latest numbers with `show tasks` before completing a task. Commands use today's date even when the calendar displays another date.
 - **Open-ended assistance** is optional. Click the sliders on Alpha assistant or the Local commands label. Choose browser AI on supported devices or load Qwen 2.5 1.5B via WebGPU. Downloads can exceed 1 GB. Review data usage before enabling. Ask Alpha and Draft prompt prepare editable text. Check it before sending.
-- **Voice** uses your browser's microphone recognition and speech synthesis. The microphone fills a draft. Press Send to submit. Use the speaker control to hear answers. Availability varies by browser. Some speech services use an internet connection.
-- **History** stays in this session. Use Save as note for anything you want to keep. Keep the tab open for the timer.
+- **Voice** uses your browser's microphone recognition and speech synthesis. Tap the microphone, speak, then pause to submit automatically. Tap Stop to cancel before submission or edit the transcript. Match input speaks voice replies and keeps typed replies in text. The animated Alpha core remains visible as the conversation grows. Choose Always speak, Text only or Read aloud at any time. Availability varies by browser. Some speech services use an internet connection.
+- **History** displays the newest 30 saved turns. Local demo saves on this device; signed-in history uses owner-scoped Firestore documents. A failed sync leaves the reply visible with a status instead of repeating an action. Clear conversation requires confirmation. Use Save as note to keep a selected response separately. Keep the tab open for the timer; at expiry it rings until you acknowledge using Stop alarm or say “stop timer” (when browser audio is permitted). Closing the tab also stops the alarm.
 
 ## Cost and boundaries
 
-Designed for Firebase **Spark** with classic Hosting, email/password Authentication and the default Firestore database. There are no paid AI calls, server functions or secret API keys to supply. Public GitHub imports are read-only and rate-limited. Service quotas, device capabilities and connectivity still apply. The app has no automatic paid fallback.
+Designed for Firebase **Spark** with classic Hosting, email/password Authentication and the default Firestore database. The base app requires no paid AI calls, Firebase Functions or secret API keys. Background search uses a separate Cloudflare Worker and D1 on their free tiers. Public GitHub imports are read-only and rate-limited. Service quotas, device capabilities and connectivity still apply. The app has no automatic paid fallback.
 
 Workflows run on demand. Script records are text. API records document endpoints and do not execute arbitrary requests. AI cannot submit applications, commit code or run background jobs. There is no cloud file upload. See [data flows and design choices](docs/ARCHITECTURE.md).
 

@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from "react";
 import {
-  VolumeX,
   Volume2,
   Mic,
   Send,
@@ -9,8 +8,19 @@ import {
   Timer,
   X,
   History,
+  Trash2,
 } from "lucide-react";
+import {
+  careerIntent,
+  shouldSpeak,
+  type Mode,
+  type Intent,
+} from "./conversation";
 import Core from "./Core";
+import type { Backend } from "./firebase";
+import { useChatHistory } from "./useChatHistory";
+import { createVoiceTurn, type Recognition } from "./voiceTurn";
+import { createTimerAlert } from "./timerAlert";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
 import {
@@ -24,76 +34,104 @@ import {
   prompts,
   kinds,
 } from "./model";
-type Rec = {
-  start: () => void;
-  abort: () => void;
-  lang: string;
-  onresult: (e: { results: { transcript: string }[][] }) => void;
-  onerror: () => void;
-  onend: () => void;
-};
 type Win = Window & {
-  SpeechRecognition?: new () => Rec;
-  webkitSpeechRecognition?: new () => Rec;
+  SpeechRecognition?: new () => Recognition;
+  webkitSpeechRecognition?: new () => Recognition;
 };
-type Entry = { q: string; a: string };
 export default function Assistant({
+  backend,
+  chatHome,
   area,
   items,
   write,
   draft,
   compose,
   uid,
+  careerReply,
   newItem,
 }: {
+  backend: Backend | null;
+  chatHome: boolean;
   area: number;
   items: Item[];
   write: (records: Item[]) => Promise<void>;
   draft: string;
   compose: (v: string) => void;
   uid: string;
+  careerReply: (intent: Intent) => Promise<string>;
   newItem: (i: Item) => void;
 }) {
   const [busy, wait] = useState(false),
     [mic, listen] = useState(false),
-    [sound, mute] = useState(false),
+    [mode, setMode] = useState<Mode>(() => {
+      const saved = localStorage.getItem("reply." + uid);
+      return saved === "voice" || saved === "text" ? saved : "auto";
+    }),
     [talk, speaking] = useState(false);
   const [engine, setEngine] = useState<Engine | null>(null),
     [settings, show] = useState(false),
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
-  const [messages, record] = useState<Entry[]>([]);
+  const { messages, status: historyStatus, append, clear } = useChatHistory(backend, uid);
+  const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (chatHome && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight; }, [messages.length, messages.at(-1)?.id, chatHome]);
   const [now, time] = useState(Date.now()),
     [end, setEnd] = useState(() =>
       Number(localStorage.getItem("timer." + uid) || 0),
     );
-  const recognition = useRef<Rec | null>(null),
+  const [alarm, setAlarm] = useState(false);
+  const [alarmSound, setAlarmSound] = useState(false);
+  const spokenDraft = useRef("");
+  const voiceTurn = useRef<ReturnType<typeof createVoiceTurn> | null>(null),
+    timerAlert = useRef(createTimerAlert()),
+    lastAlert = useRef(0),
+    inFlight = useRef(false),
     llm = useRef<Engine | null>(null),
     mounted = useRef(true);
   function stop() {
     window.speechSynthesis?.cancel();
     speaking(false);
-    recognition.current?.abort();
-    recognition.current = null;
+    const turn = voiceTurn.current;
+    voiceTurn.current = null;
+    turn?.cancel();
     listen(false);
+  }
+  function dismissAlarm() {
+    timerAlert.current.stop();
+    setAlarm(false);
+    setAlarmSound(false);
+    tip("Timer alarm stopped.");
   }
   function say(answer: string) {
     stop();
-    if (!window.speechSynthesis) {
+    if (
+      !window.speechSynthesis ||
+      typeof SpeechSynthesisUtterance === "undefined"
+    ) {
       tip("Speech is unavailable on this device.");
       return;
     }
     const u = new SpeechSynthesisUtterance(answer.slice(0, 1200));
     u.onend = () => speaking(false);
-    u.onerror = () => speaking(false);
+    u.onerror = (e) => {
+      speaking(false);
+      if (e.error !== "canceled" && e.error !== "interrupted")
+        tip("Speech unavailable. Your answer is shown in text.");
+    };
     speaking(true);
-    speechSynthesis.speak(u);
+    try {
+      speechSynthesis.speak(u);
+    } catch {
+      speaking(false);
+      tip("Use the text reply. Speech could not start.");
+    }
   }
   useEffect(
     () => () => {
       mounted.current = false;
       stop();
       llm.current?.close();
+      timerAlert.current.close();
     },
     [],
   );
@@ -102,14 +140,27 @@ export default function Assistant({
     if (!end) return;
     const tick = setInterval(() => {
       time(Date.now());
-      if (Date.now() >= end) {
+      if (Date.now() >= end && lastAlert.current !== end) {
+        lastAlert.current = end;
         setEnd(0);
-        tip("Time’s up.");
-        if (sound) say("Time’s up.");
+        setAlarm(true);
+        setAlarmSound(timerAlert.current.play());
+        tip("");
       }
     }, 500);
     return () => clearInterval(tick);
-  }, [end, sound, uid]);
+  }, [end, uid]);
+  useEffect(() => {
+    if (!end && !alarm) return;
+    // Restored timers need a fresh gesture if the browser suspended audio.
+    const prime = () => timerAlert.current.prime();
+    window.addEventListener("pointerdown", prime);
+    window.addEventListener("keydown", prime);
+    return () => {
+      window.removeEventListener("pointerdown", prime);
+      window.removeEventListener("keydown", prime);
+    };
+  }, [end, alarm]);
   async function enable(native: boolean) {
     wait(true);
     tip("Preparing model…");
@@ -129,13 +180,15 @@ export default function Assistant({
       wait(false);
     }
   }
-  async function ask(value: string) {
+  async function ask(value: string, spoken = false) {
     const q = value.trim();
-    if (!q || busy) return;
+    if (!q || busy || inFlight.current) return;
     if (hasKey(q)) {
       tip("Remove credentials before asking.");
       return;
     }
+    timerAlert.current.prime();
+    inFlight.current = true;
     stop();
     tip("");
     wait(true);
@@ -147,11 +200,16 @@ export default function Assistant({
         q,
         tasks.map((i) => ({ name: i.title, done: done(i) })),
         end,
+        new Date(),
+        alarm,
       );
       const add = q.match(
         /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
       );
-      if (add) {
+      const intent = careerIntent(q);
+      if (intent && (intent !== "why" || area === 4))
+        a = await careerReply(intent);
+      else if (add) {
         const area = kinds.findIndex((ks) =>
           ks.some((k) => k.toLowerCase() === add[1].toLowerCase()),
         );
@@ -164,6 +222,7 @@ export default function Assistant({
         if (result.end !== undefined) {
           time(Date.now());
           setEnd(result.end);
+          if (result.end === 0 && alarm) dismissAlarm();
         }
         if (result.tasks) {
           const updates = result.tasks.flatMap((t, i) =>
@@ -194,48 +253,81 @@ export default function Assistant({
         tip("Enable a free local model for this question, then send it again.");
         return;
       }
-      record((prev) => [...prev.slice(-29), { q, a }]);
+      if (intent && window.matchMedia?.("(max-width: 850px)").matches) {
+        document
+          .querySelector("#assistant")
+          ?.scrollIntoView({ block: "start" });
+      }
+      await append(q, a);
       compose("");
       expand(false);
-      if (sound && mounted.current) say(a);
+      spokenDraft.current = "";
+      if (mounted.current && shouldSpeak(mode, spoken)) say(a);
       show(false);
     } catch (e) {
       tip((e as Error).message);
+    } finally {
+      inFlight.current = false;
+      wait(false);
+    }
+  }
+  const askLatest = useRef(ask);
+  askLatest.current = ask;
+  async function clearChat() {
+    if (busy || !window.confirm("Clear all saved conversation history?")) return;
+    stop();
+    wait(true);
+    try {
+      await clear();
+      llm.current?.close();
+      llm.current = null;
+      setEngine(null);
+      expand(false);
+      tip("Conversation history cleared and model unloaded.");
+    } catch (err) {
+      tip((err as Error).message);
     } finally {
       wait(false);
     }
   }
   function toggle() {
-    if (mic || talk) {
+    if (mic) {
       stop();
+      tip("Voice input stopped. You can edit or send the draft.");
       return;
     }
-    const w = window as Win,
-      R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (busy || inFlight.current) return;
+    if (talk) stop(); // Allow a new microphone turn to interrupt spoken playback.
+    const w = window as Win;
+    const R = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!R) {
       tip("Speech input unavailable. Type below instead.");
       return;
     }
+    timerAlert.current.prime();
     try {
-      const r = new R();
-      recognition.current = r;
-      r.lang = "en-GB";
-      r.onresult = (e) => {
-        if (recognition.current === r) {
-          recognition.current = null;
+      const turn = createVoiceTurn(new R(), {
+        draft(text) {
+          spokenDraft.current = text;
+          compose(text);
+        },
+        ended() {
+          voiceTurn.current = null;
           listen(false);
-          compose(e.results[0][0].transcript);
-          tip("Check the transcript, then send.");
-        }
-      };
-      r.onend = () => listen(false);
-      r.onerror = () => {
-        listen(false);
-        if (recognition.current === r)
-          tip("Check your microphone permission and connection.");
-      };
-      r.start();
+          tip("Voice input ended. Edit or send the draft if needed.");
+        },
+        submit(text) {
+          tip("");
+          void askLatest.current(text, true);
+        },
+        error() {
+          tip("Voice input interrupted. Check your microphone or edit the draft.");
+        },
+      });
+      voiceTurn.current = turn;
       listen(true);
+      tip("Listening… pause to send automatically. Tap Stop to cancel.");
+      turn.start();
     } catch {
       listen(false);
       tip("Microphone unavailable.");
@@ -243,27 +335,17 @@ export default function Assistant({
   }
   const last = messages.at(-1);
   return (
-    <aside id="assistant" className="assistant card">
+    <aside id="assistant" className={"assistant card " + (chatHome ? "conversation" : "")}>
       <div className="row">
         <strong>Alpha assistant</strong>
         <div className="tools">
           <button
-            title="Session history"
-            aria-label="Session history"
-            onClick={() => expand(!history)}
+            title={chatHome ? "Clear conversation" : "Conversation history"}
+            aria-label={chatHome ? "Clear conversation" : "Conversation history"}
+            disabled={busy}
+            onClick={() => chatHome ? void clearChat() : expand(!history)}
           >
-            <History />
-          </button>
-          <button
-            title="Toggle spoken answers"
-            aria-label="Toggle spoken answers"
-            aria-pressed={sound}
-            onClick={() => {
-              stop();
-              mute(!sound);
-            }}
-          >
-            {sound ? <Volume2 /> : <VolumeX />}
+            {chatHome ? <Trash2 /> : <History />}
           </button>
           <button
             title="On-device AI"
@@ -274,12 +356,30 @@ export default function Assistant({
           </button>
         </div>
       </div>
-      {!settings && (
+      {chatHome && <small className="history-status" role="status">{historyStatus}</small>}
+      <label className="replyMode">
+        Replies
+        <select
+          value={mode}
+          disabled={busy}
+          onChange={(e) => {
+            stop();
+            const next = e.target.value as Mode;
+            setMode(next);
+            localStorage.setItem("reply." + uid, next);
+          }}
+        >
+          <option value="auto">Match input</option>
+          <option value="text">Text only</option>
+          <option value="voice">Always speak</option>
+        </select>
+      </label>
+      {(chatHome || !settings) && (
         <button
           className={"orb " + (last ? "small" : "")}
           disabled={busy}
           onClick={toggle}
-          aria-label="Voice input"
+          aria-label={mic ? "Stop voice input" : talk ? "Interrupt and speak" : "Voice input"}
         >
           <Core active={mic || talk || busy} />
         </button>
@@ -335,8 +435,7 @@ export default function Assistant({
             </>
           )}
           <p>
-            Speech may use your browser’s online service. Voice input fills a
-            draft for you to check.
+            Speech may use your browser’s online service. Pause after speaking to send automatically. Tap Stop to cancel; typing remains available.
           </p>
           <button className="link" onClick={() => show(false)}>
             Back to chat
@@ -347,6 +446,13 @@ export default function Assistant({
         <p className="hint" role="status">
           {notice}
         </p>
+      )}
+      {alarm && (
+        <div className="timer-alarm" role="alert">
+          <Timer />
+          <div><strong>Time’s up!</strong><small>{alarmSound ? "Alarm rings until you stop it." : "Sound is unavailable. Acknowledge the timer."}</small></div>
+          <button type="button" className="primary" onClick={dismissAlarm}>Stop alarm</button>
+        </div>
       )}
       {end > 0 && (
         <div className="countdown">
@@ -359,11 +465,19 @@ export default function Assistant({
       )}
       {!settings &&
         (last ? (
-          <div className="answers" aria-live="polite">
-            {(history ? messages.slice().reverse() : [last]).map((m, i) => (
-              <section key={i}>
-                <b>{m.q}</b>
-                <p>{m.a}</p>
+          <div className="answers" ref={transcript} role="log" aria-label="Conversation history" tabIndex={0} aria-live="polite">
+            {(chatHome ? messages : history ? messages.slice().reverse() : [last]).map((m) => (
+              <section key={m.id}>
+                <b className="user-message">{m.q}</b>
+                <p className="alpha-message">{m.a}</p>
+                <button
+                  className="link"
+                  disabled={busy}
+                  onClick={() => (talk ? stop() : say(m.a))}
+                >
+                  <Volume2 />
+                  {talk ? "Stop" : "Read aloud"}
+                </button>
                 <button
                   className="link"
                   onClick={() =>
@@ -378,38 +492,34 @@ export default function Assistant({
                 </button>
               </section>
             ))}
-            {history && (
+            {history && !chatHome && (
               <button
                 className="link"
-                onClick={() => {
-                  record([]);
-                  llm.current?.close();
-                  llm.current = null;
-                  setEngine(null);
-                  tip("Chat cleared and model unloaded.");
-                  expand(false);
-                }}
+                disabled={busy}
+                onClick={() => void clearChat()}
               >
-                Clear session history
+                Clear conversation history
               </button>
             )}
           </div>
         ) : (
           <>
-            <h2>How can I help?</h2>
-            <p>Try “add task check my inbox” or “add bug fix navigation”.</p>
+            <h2>What are we working on today?</h2>
+            <p>
+              Ask a question, plan your day or explore an idea. Speak and pause to send, or type below.
+            </p>
           </>
         ))}
       <form
         className="ask"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(draft);
+          ask(draft, draft.trim() === spokenDraft.current);
         }}
       >
         <button
           type="button"
-          aria-label="Microphone"
+          aria-label={mic ? "Stop microphone" : talk ? "Interrupt and speak" : "Microphone"}
           disabled={busy}
           onClick={toggle}
         >
@@ -422,7 +532,11 @@ export default function Assistant({
           disabled={busy}
           value={draft}
           placeholder="Ask Alpha…"
-          onChange={(e) => compose(e.target.value)}
+          onChange={(e) => {
+            if (voiceTurn.current) stop();
+            spokenDraft.current = "";
+            compose(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -430,7 +544,7 @@ export default function Assistant({
               !e.nativeEvent.isComposing
             ) {
               e.preventDefault();
-              ask(draft);
+              ask(draft, draft.trim() === spokenDraft.current);
             }
           }}
         />
@@ -453,9 +567,9 @@ export default function Assistant({
         </button>
         <button
           disabled={busy}
-          onClick={() => ask(end ? "cancel timer" : "start a 25 minute timer")}
+          onClick={() => ask(alarm ? "stop alarm" : end ? "cancel timer" : "start a 25 minute timer")}
         >
-          {end ? "Cancel timer" : "Focus 25 min"}
+          {alarm ? "Stop alarm" : end ? "Cancel timer" : "Focus 25 min"}
         </button>
         <button
           disabled={busy}

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased · Career discovery and voice
+
+- Added profile-based Jobicy and Arbeitnow searches, match reasons and tracker drafts.
+- Added editable morning and evening checks with an optional authenticated background schedule and report history.
+- Added career commands, automatic voice or text selection and manual playback.
+- Added Worker, scheduling, ranking and conversation tests plus [setup and rollback](docs/CAREER.md).
+
 ## 1.0.0 · 22 December 2026
 
 Initial source release for Firebase Spark.

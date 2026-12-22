@@ -17,7 +17,7 @@ This repository ships a static Vite app. Only a project owner needs to do the Fi
 Use Node.js 24, Git and the Firebase CLI. The commands below work in PowerShell or a normal terminal.
 
 ```sh
-git clone https://github.com/aalphablackk/thealpha-ai.git
+git clone --branch feature/career-digests-and-voice https://github.com/aalphablackk/thealpha-ai.git
 cd thealpha-ai
 npm ci
 npm run check
@@ -26,7 +26,7 @@ firebase login
 firebase projects:list
 ```
 
-If you already cloned it, start in that folder with `git status`, preserve any edits, then run `git pull --ff-only` and continue from `npm ci`. You do not need to run `firebase init`. It can overwrite the checked-in files. Java is used for the emulator suite only.
+For an existing clone, check `git status` and preserve edits. Run `git fetch origin`, `git switch feature/career-digests-and-voice` and `git pull --ff-only` before `npm ci`. You do not need to run `firebase init`. It can overwrite the checked-in files. Java is used for the emulator suite only.
 
 ## 3. Deploy only the intended services
 
@@ -40,6 +40,8 @@ firebase deploy --only hosting --project YOUR_PROJECT_ID
 Wait for the rules deployment to succeed before publishing Hosting. The CLI prints the Hosting URL. Open that URL in a browser. Publishing code to GitHub alone does not deploy it.
 
 The production build reads the public web configuration from [Firebase Hosting's reserved JSON endpoint](https://firebase.google.com/docs/hosting/reserved-urls) at `/__/firebase/init.json`. In the normal setup no local config file, service account or AI key is needed. For development against a specific project, you can put the web app's JSON config on one line in an ignored `.env.local` as `VITE_FIREBASE_CONFIG='{"apiKey":"…","authDomain":"…","projectId":"…","appId":"…"}'`. Remove this override before building for another project. Vite client configuration is public. Never put a private key, password or access token there.
+
+The Firebase-only release supports browser searches while open. To enable unattended searches, follow the [separate Worker and D1 guide](CAREER.md) after verifying Hosting.
 
 ## 4. Verify the release
 

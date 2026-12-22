@@ -34,6 +34,8 @@ import {
   BookOpen,
   CheckCircle2,
   Flag,
+  MessageCircle,
+  ChevronDown,
 } from "lucide-react";
 import { type Backend } from "./firebase";
 import {
@@ -56,6 +58,10 @@ import {
 } from "./model";
 import { fetchProject } from "./github";
 import Editor from "./Editor";
+import CareerPanel from "./career/CareerPanel";
+import { useCareer } from "./career/useCareer";
+import { describe } from "./career/search";
+import type { Intent } from "./conversation";
 import Assistant from "./Assistant";
 const icons = [
   LayoutDashboard,
@@ -108,6 +114,8 @@ export default function Workspace({
 }) {
   const [items, set] = useState<Item[]>(() => (user ? [] : demo())),
     [area, choose] = useState(0),
+    [chatHome, setChatHome] = useState(true),
+    [toolsOpen, setToolsOpen] = useState(false),
     [edit, open] = useState<Item | null>(null),
     [menu, nav] = useState(false),
     [query, search] = useState(""),
@@ -131,6 +139,40 @@ export default function Workspace({
     if (day === previousToday.current && day !== today) go(today);
     previousToday.current = today;
   }, [today, day]);
+  const career = useCareer(user);
+  async function careerReply(intent: Intent) {
+    choose(4);
+    if (!career.ready || career.busy)
+      return "I'm checking your search. Please try again shortly.";
+    if (!career.state)
+      return "Choose a role or a skill in Career Hub, then select Save & search.";
+    const report =
+      intent === "search" ? await career.search() : career.state.latest;
+    if (!report)
+      return intent === "search"
+        ? "I couldn't refresh your search. Check Career Hub for details."
+        : "Say “find jobs” to check for opportunities.";
+    const first = report.matches[0];
+    if (intent === "why" && first)
+      return (
+        first.title +
+        " at " +
+        first.company +
+        " matched " +
+        first.reasons.join(", ") +
+        ". The listed location is " +
+        first.place +
+        ". Check eligibility on " +
+        first.source +
+        "."
+      );
+    return (
+      describe(report) +
+      (report.unavailable.length
+        ? " I couldn't check " + report.unavailable.join(", ") + "."
+        : "")
+    );
+  }
   const name = user?.displayName || user?.email?.split("@")[0] || "Explorer";
   useEffect(() => {
     const t = setInterval(() => tick(new Date()), 30000);
@@ -244,6 +286,8 @@ export default function Workspace({
     }
   }
   function navigate(n: number) {
+    setChatHome(false);
+    setToolsOpen(true);
     choose(n);
     search("");
     kind("All");
@@ -252,12 +296,17 @@ export default function Workspace({
     go(dateKey());
     window.scrollTo(0, 0);
   }
+  function showChat() {
+    setChatHome(true);
+    nav(false);
+    window.scrollTo(0, 0);
+  }
   function toAssistant(text: string) {
     compose(text.slice(0, 3200));
-    document.querySelector("#assistant")?.scrollIntoView({ block: "center" });
-    document
-      .querySelector<HTMLTextAreaElement>(".ask textarea")
-      ?.focus({ preventScroll: true });
+    showChat();
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLTextAreaElement>(".ask textarea")?.focus({ preventScroll: true });
+    });
   }
   function toggle(i: Item) {
     void perform(() =>
@@ -297,14 +346,19 @@ export default function Workspace({
             <X />
           </button>
         </div>
-        <div className="eyebrow">Workspace</div>
-        <nav>
-          {areas.map((a, n) => {
+        <nav className="chat-navigation" aria-label="Assistant navigation">
+          <button aria-current={chatHome ? "page" : undefined} onClick={showChat}>
+            <MessageCircle /> Chat
+          </button>
+          <button aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
+            <ChevronDown className={toolsOpen ? "disclosure-open" : ""} /> Workspaces
+          </button>
+          {toolsOpen && areas.map((a, n) => {
             const Icon = icons[n];
             return (
               <button
                 key={a}
-                aria-current={area === n ? "page" : undefined}
+                aria-current={!chatHome && area === n ? "page" : undefined}
                 onClick={() => navigate(n)}
               >
                 <Icon />
@@ -328,12 +382,17 @@ export default function Workspace({
           </span>
           <Settings2 />
         </button>
-        <button onClick={exit}>
+        <button
+          onClick={() => {
+            career.leave();
+            exit();
+          }}
+        >
           <LogOut />
           {user ? "Sign out" : "Exit demo"}
         </button>
       </aside>
-      <div className="main">
+      <div className={"main " + (chatHome ? "chat-home" : "")}>
         <header>
           <div className="tools">
             <button
@@ -344,7 +403,7 @@ export default function Workspace({
               <Menu />
             </button>
             <div className="eyebrow">
-              0{area + 1} / {areas[area]}
+              {chatHome ? "Conversation" : `0${area + 1} / ${areas[area]}`}
             </div>
           </div>
           <div className="tools">
@@ -362,7 +421,7 @@ export default function Workspace({
           </div>
         </header>
         {error && <p className="error">{error}</p>}
-        <div className="row title">
+        {!chatHome && <div className="row title">
           <div>
             <h1>
               {area === 0
@@ -382,9 +441,33 @@ export default function Workspace({
             <Plus />
             Add {(filter === "All" ? kinds[area][0] : filter).toLowerCase()}
           </button>
-        </div>
-        <div className="layout">
-          <section className="content">
+        </div>}
+        <div className={"layout " + (chatHome ? "chat-layout" : "")}>
+          {!chatHome && <section className="content">
+            {area === 4 && (
+              <CareerPanel
+                career={career}
+                items={items}
+                open={open}
+                discuss={toAssistant}
+              />
+            )}
+            {area === 0 && career.state?.latest && (
+              <div className="card row careers">
+                <div>
+                  <h3>
+                    Career Hub · {career.state.latest.matches.length} matches
+                  </h3>
+                  <small>
+                    Last search{" "}
+                    {new Date(career.state.latest.at).toLocaleString()}
+                  </small>
+                </div>
+                <button className="link" onClick={() => navigate(4)}>
+                  View results
+                </button>
+              </div>
+            )}
             {area === 0 ? (
               <div className="metrics">
                 {(
@@ -399,6 +482,8 @@ export default function Workspace({
                         .length,
                       "High priority",
                       Flag,
+  MessageCircle,
+  ChevronDown,
                     ],
                     [
                       dayItems.filter((i) => i.start).length,
@@ -749,8 +834,11 @@ export default function Workspace({
                 </div>
               ))}
             </article>
-          </section>
+          </section>}
           <Assistant
+            backend={backend}
+            chatHome={chatHome}
+            careerReply={careerReply}
             {...{ area, items, write, draft, compose }}
             uid={user?.uid || "demo"}
             newItem={open}

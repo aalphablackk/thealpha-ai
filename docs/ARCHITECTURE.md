@@ -8,7 +8,7 @@
 4. `src/Editor.tsx` edits a draft. `src/model.ts` validates its date, fields, times, links and status. The workspace sets a completion date for terminal statuses and clears it when reopening. Writes use Firestore batches. Concurrent edits to the same record are last-write-wins.
 5. `firestore.rules` checks ownership from the authenticated UID and path for every operation. Writes additionally validate the field set, ID, basic types, sizes, priority and area. The browser enforces additional business rules. Users cannot use a different owner's path by changing a form value. There are no public read rules.
 
-The demo store uses `alpha.demo.v1`. It starts with sample records until a change is saved. It is shared with anyone using that browser profile. Account records stay in Firestore. A local timer deadline uses `timer.{uid}`. The last 30 assistant exchanges stay in component memory. Clearing chat unloads the active model. Browser model downloads may remain cached.
+The demo store uses `alpha.demo.v1`. It starts with sample records until a change is saved. It is shared with anyone using that browser profile. Account records stay in Firestore. A local timer deadline uses `timer.{uid}`. On the chat-first branch, the most recent 30 turns are loaded from separate demo storage (alpha.demo.chat.v1) or owner-scoped Firestore users/{uid}/chatTurns documents. A turn is append-only (identifier, question, answer and createdAt), and account history is queried with orderBy and limit; unsynced replies remain in session and surface an explicit status. Clearing history requires confirmation, waits for outstanding writes on this device, removes persisted turns in bounded batches, and unloads the active model. Account changes remount Workspace. Another active device can append a new turn after clearing, as expected. History is not yet long-term semantic memory. Browser model downloads may remain cached.
 
 ## Item schema
 
@@ -32,11 +32,19 @@ Task workflows split up to 40 lines into separate tasks in one batch. Re-running
 
 `src/github.ts` sends one unauthenticated GET to the public GitHub repository endpoint when Import project is selected. It omits credentials and returns a draft containing repository metadata. GitHub sees the requested public repository and network address. The [unauthenticated rate limit](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) is normally 60 requests per hour per IP. A limit error leaves manual entry available.
 
+## Job searches and input modes
+
+`src/conversation.ts` recognises career requests and determines when to speak. The microphone starts an explicit, single browser recognition turn. src/voiceTurn.ts buffers interim/final speech and requests recognition stop after a short pause; only a finalized, non-cancelled transcript auto-submits once. Editing cancels recognition and resets the voice flag. src/timerAlert.ts primes Web Audio on user interaction and starts a continuous alternating tone at expiration independent of reply mode, with idempotent stop and unmount cleanup; the visible acknowledgement remains if sound is blocked. An active alarm must be dismissed before another timer starts. The reply mode is stored under `reply.{uid}`. The app always renders text. Ask and Discuss can prepare prompts for local inference. Board content is untrusted and never rendered as HTML or executed.
+
+`src/career/search.ts` shares validation, time-zone conversion, feed normalisation and ranking between the frontend and Worker. `useCareer.ts` runs at workspace level so local checks work in all six areas. `CareerPanel.tsx` owns the questions, result links and tracker drafts. The save path reuses the existing Job application editor, item rules and owner path.
+
+The optional `worker/index.ts` accepts one configured browser origin and verifies Firebase ID tokens with the Google public key set via jose, using the project's issuer and audience. Only the verified subject selects a row. GET /feed serves a half-hour public feed cache. GET, PUT and DELETE on /me retrieve, replace or cancel the schedule. PUT resets the reports. Cron selects the oldest three due records using the index on next_at. Conditional updates compare the profile revision and due time to avoid stale writes. [Operations and privacy](CAREER.md) cover data retention, consent and rollback.
+
 ## Design decisions
 
 | Choice | Benefit | Trade-off |
 | --- | --- | --- |
-| React, TypeScript and Vite on classic Hosting | Deploy static files with no application server | No unattended jobs |
+| React, TypeScript and Vite on classic Hosting | Deploy static files with no application server | Unattended career searches need a separate Worker |
 | Email/password with per-user Firestore paths | Independent accounts and synchronised records | Email delivery and quotas depend on Firebase |
 | One document per item | Efficient edits and atomic workflow creation | Initial subscription reads all records for that account |
 | Local commands and opt-in models | No paid model APIs or embedded provider keys | Browser capabilities and model quality vary |

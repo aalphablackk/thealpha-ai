@@ -16,3 +16,7 @@ firebase-debug*.log
 coverage/
 functions/lib/
 *.log
+
+.wrangler/
+worker/wrangler.json
+.dev.vars*
