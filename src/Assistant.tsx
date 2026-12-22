@@ -30,6 +30,7 @@ import {isNearLatest, latestScrollTop} from "./conversationScroll";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
 import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
+import {acquireProcessedInput,supportsRecognitionTrack,voiceInputError} from "./voiceInput";
 import { createCallLifecycle } from "./callLifecycle";
 import {
   callShareIntent,
@@ -151,6 +152,10 @@ export default function Assistant({
   const [handsFree, setHandsFree] = useState(false);
   const [callStarting, setCallStarting] = useState(false);
   const [bargeStatus, setBargeStatus] = useState("");
+  const [filteredInput,setFilteredInput] = useState(()=>localStorage.getItem("noise-reduction."+uid)!=="off");
+  const [inputStatus,setInputStatus] = useState("");
+  const [inputLevel,setInputLevel] = useState<number|null>(null);
+  const voiceInputControl=useRef<AbortController|null>(null);
   const [bargeLevel, setBargeLevel] = useState<{
     rms: number;
     threshold: number;
@@ -315,15 +320,23 @@ export default function Assistant({
     setCallStarting(false);
     setBargeStatus(message);
   }
+  function stopVoiceInput() {
+    const control=voiceInputControl.current;
+    voiceInputControl.current=null;
+    control?.abort();
+    const turn=voiceTurn.current;
+    voiceTurn.current=null;
+    turn?.cancel();
+    setInputLevel(null);
+    setInputStatus("");
+    listen(false);
+  }
   function stop(preserveDetector = false) {
     if (!preserveDetector) stopBarge();
     speechGeneration.current++;
     window.speechSynthesis?.cancel();
     speaking(false);
-    const turn = voiceTurn.current;
-    voiceTurn.current = null;
-    turn?.cancel();
-    listen(false);
+    stopVoiceInput();
   }
   function endCall(message = "Call ended. Your microphone is off.") {
     callLife.end();
@@ -443,7 +456,7 @@ export default function Assistant({
     const session = bargeSession.current;
     const control = new AbortController();
     bargeControl.current = control;
-    setBargeStatus("Arming local interruption microphone…");
+    setBargeStatus("Arming local interruption microphone and measuring background noise…");
     let lastMeter = 0;
     // Camera/audio permission latency should not hold the assistant's reply.
     const task = new Promise<boolean>((resolve) => {
@@ -544,7 +557,7 @@ export default function Assistant({
     const hidden = () => {
       if (
         document.hidden &&
-        (callLife.isActive() || wakeRequest.current || voiceTurn.current)
+        (callLife.isActive() || wakeRequest.current || voiceTurn.current || voiceInputControl.current)
       )
         {
           const wasWake = !!wakeRequest.current;
@@ -566,7 +579,7 @@ export default function Assistant({
   }, []);
   // Leaving the conversation must not leave the microphone open in a workspace.
   useEffect(() => {
-    if (!chatHome && (callLife.isActive() || wakeRequest.current)) endCall();
+    if (!chatHome && (callLife.isActive() || wakeRequest.current || voiceInputControl.current)) endCall();
   }, [chatHome]);
   useEffect(() => {
     localStorage.setItem("timer." + uid, String(end));
@@ -936,7 +949,7 @@ export default function Assistant({
   async function clearChat(trigger?: HTMLElement) {
     if (busy || inFlight.current) return;
     // Do not let a pending voice response submit underneath a confirmation.
-    if (callLife.isActive() || wakeRequest.current || voiceTurn.current || talk)
+    if (callLife.isActive() || wakeRequest.current || voiceTurn.current || voiceInputControl.current || talk)
       endCall();
     const accepted = await confirmation.ask(
       {
@@ -969,70 +982,93 @@ export default function Assistant({
       wait(false);
     }
   }
-  function startListening() {
-    if (busy || inFlight.current || document.hidden || voiceTurn.current)
+  async function startListening() {
+    if (busy || inFlight.current || document.hidden || voiceTurn.current || voiceInputControl.current)
       return;
     stopBarge();
-    const w = window as Win;
-    const R = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!R) {
-      callLife.end();
-      tip("Speech input unavailable. Type below instead.");
-      return;
-    }
+    const w=window as Win;
+    const R=w.SpeechRecognition || w.webkitSpeechRecognition;
+    if(!R){callLife.end();tip("Speech input unavailable. Type below instead.");return;}
+    const privateTurn=callLife.isActive();
+    const control=new AbortController();
+    voiceInputControl.current=control;
+    listen(true);
     timerAlert.current.prime();
-    try {
-      const recognition = new R();
-      if (callLife.isActive() && localCall.current) {
-        if (!("processLocally" in recognition))
-          throw Error("Local speech recognition unavailable.");
-        recognition.processLocally = true;
+    setInputLevel(null);
+    const setupTimeout=setTimeout(()=>{
+      if(voiceInputControl.current===control){
+        stopVoiceInput();callLife.end();tip("Microphone permission or setup took too long. Check browser permissions and try again.");
       }
-      const privateTurn = callLife.isActive();
-      const turn = createVoiceTurn(recognition, {
-        draft(text) {
-          if (privateTurn) return; // No call transcript in the composer or saved chat.
-          spokenDraft.current = text;
-          compose(text);
+    },15000);
+    control.signal.addEventListener("abort",()=>clearTimeout(setupTimeout),{once:true});
+    let capture:Awaited<ReturnType<typeof acquireProcessedInput>>=null;
+    let status="Browser default microphone. Noise suppression is not confirmed; try a headset or Windows microphone settings.";
+    try {
+      if(filteredInput && supportsRecognitionTrack(navigator.userAgent) && typeof navigator.mediaDevices?.getUserMedia==="function"){
+        setInputStatus("Preparing noise-reduced microphone…");
+        try {
+          capture=await acquireProcessedInput(control.signal,rms=>{
+            if(voiceInputControl.current===control&&!control.signal.aborted)setInputLevel(rms);
+          });
+          if(capture)status=capture.description;
+        } catch(error) {
+          // A denied or missing mic is not a reason to retry a different mic.
+          const name=(error as Error).name;
+          if(name==="NotAllowedError"||name==="NotFoundError"||name==="NotReadableError"||name==="SecurityError")throw error;
+          status="Noise-reduced input could not be set up. Using browser default microphone; processing is not confirmed.";
+        }
+      } else if(!filteredInput)status="Noise-reduced microphone is off. Using browser default input.";
+      else status="This browser does not have confirmed speech-track support. Using browser default microphone.";
+      if(control.signal.aborted||!mounted.current||document.hidden||voiceInputControl.current!==control||(privateTurn&&!callLife.isActive())){
+        capture?.release();
+        return;
+      }
+      const recognition=new R();
+      if(privateTurn&&localCall.current){
+        if(!("processLocally" in recognition))throw Error("Local speech recognition unavailable.");
+        recognition.processLocally=true;
+      }
+      setInputStatus(status);
+      let reportedEnd=false;
+      const turn=createVoiceTurn(recognition,{
+        started(){if(voiceInputControl.current===control) setInputStatus(status);},
+        draft(text){
+          if(privateTurn)return;
+          spokenDraft.current=text;compose(text);
         },
-        ended(outcome) {
-          voiceTurn.current = null;
-          listen(false);
-          if (outcome === "submitted" || outcome === "cancelled") return;
+        ended(outcome){
+          if(voiceInputControl.current!==control)return;
+          reportedEnd=true;
+          voiceInputControl.current=null;
+          voiceTurn.current=null;
+          control.abort();
+          setInputLevel(null);setInputStatus("");listen(false);
+          if(outcome==="submitted"||outcome==="cancelled")return;
           callLife.end();
-          tip(
-            outcome === "incomplete"
-              ? privateTurn
-                ? "Recognition was incomplete. Start another call or type a message."
-                : "Recognition was incomplete. Edit or send your draft."
-              : "Voice input ended. Start again when ready.",
-          );
+          if(outcome==="incomplete")tip(privateTurn
+            ?"Recognition was incomplete. Try a quieter microphone, start another call or type."
+            :"Recognition was incomplete. Edit or send your draft.");
+          else if(outcome==="empty")tip(voiceInputError("no-speech"));
         },
-        submit(text) {
-          tip("");
-          void askLatest.current(text, true);
+        submit(text){tip("");void askLatest.current(text,true);},
+        error(code){
+          if(mounted.current&&reportedEnd)tip(voiceInputError(code));
         },
-        error() {
-          tip(
-            privateTurn
-              ? "Voice call ended. Check your microphone and try again."
-              : "Voice input interrupted. Check your microphone or edit the draft.",
-          );
-        },
-      }, SILENCE_MS, localCall.current && privateTurn ? localCall.current : "en-GB");
-      voiceTurn.current = turn;
-      listen(true);
-      tip(
-        callLife.isActive()
-          ? "Call is listening. Pause to send; End call stops the microphone."
-          : "Listening… pause to send automatically. Tap Stop to cancel.",
-      );
-      turn.start();
-    } catch {
-      listen(false);
-      callLife.end();
-      tip("Microphone unavailable.");
-    }
+      },SILENCE_MS,localCall.current&&privateTurn?localCall.current:"en-GB");
+      voiceTurn.current=turn;
+      tip(privateTurn?"Call is listening. Pause to send; End call stops the microphone.":"Listening… pause to send automatically. Tap Stop to cancel.");
+      turn.start(capture?.track,()=>{
+        capture?.release();capture=null;
+        setInputLevel(null);
+        status="Browser rejected the filtered speech track. Using default microphone; processing is not confirmed.";
+        setInputStatus(status);
+      });
+    } catch(error){
+      capture?.release();
+      if(voiceInputControl.current===control){
+        stopVoiceInput();callLife.end();tip(voiceInputError((error as Error).name));
+      }
+    } finally {clearTimeout(setupTimeout);}
   }
   listenLatest.current = startListening;
   async function setupHandsFree() {
@@ -1144,10 +1180,7 @@ export default function Assistant({
             "Interruption setup paused while typing. Enable it when ready.",
           );
         stopBarge();
-        const turn = voiceTurn.current;
-        voiceTurn.current = null;
-        turn?.cancel();
-        listen(false);
+        stopVoiceInput();
         tip(
           "Microphone paused while typing. Send or clear your message to resume.",
         );
@@ -1156,7 +1189,7 @@ export default function Assistant({
         setTypingPaused(false);
         if (!callMuted) callLife.resume(!busy && !talk);
       }
-    } else if (voiceTurn.current) stop();
+    } else if (voiceTurn.current || voiceInputControl.current) stop();
     spokenDraft.current = "";
     compose(value);
   }
@@ -1178,10 +1211,7 @@ export default function Assistant({
         disableHandsFree("Interruption setup paused. Enable it when ready.");
       stopBarge();
       setCallMuted(true);
-      const turn = voiceTurn.current;
-      voiceTurn.current = null;
-      turn?.cancel();
-      listen(false);
+      stopVoiceInput();
       tip("Call muted. Resume when ready.");
     }
   }
@@ -1423,10 +1453,7 @@ export default function Assistant({
                       "Hands-free off. Use Interrupt and speak.",
                     );
                   else {
-                    const turn = voiceTurn.current;
-                    voiceTurn.current = null;
-                    turn?.cancel();
-                    listen(false);
+                    stopVoiceInput();
                     void setupHandsFree();
                   }
                 }}
@@ -1443,6 +1470,13 @@ export default function Assistant({
                 ><MessageSquare aria-hidden="true"/></button>
               )}
             </div>
+            {mic && inputStatus && <div className="recognition-input">
+              <small role="status">{inputStatus}</small>
+              {inputLevel!==null && <div className="voice-level">
+                <meter min={0} max={0.12} value={Math.min(inputLevel,0.12)} aria-label="Speech recognition microphone level"/>
+                <small>Input signal {(inputLevel*100).toFixed(1)}% · {inputLevel<0.004?"quiet input":"signal present"}</small>
+              </div>}
+            </div>}
             <small className="barge-status" role="status">
               {bargeStatus || "Checking call controls…"}
             </small>
@@ -1467,6 +1501,13 @@ export default function Assistant({
           </div>
         </section>
       )}
+      {!call && mic && inputStatus && <div className="recognition-input">
+        <small role="status">{inputStatus}</small>
+        {inputLevel!==null && <div className="voice-level">
+          <meter min={0} max={0.12} value={Math.min(inputLevel,0.12)} aria-label="Speech recognition microphone level"/>
+          <small>Input signal {(inputLevel*100).toFixed(1)}%</small>
+        </div>}
+      </div>}
       {chatHome && !call && (wakeStatus || wakePack) && (
         <div className="call-controls idle-call-controls">
           {wakePack && !wake && (
@@ -1607,6 +1648,18 @@ export default function Assistant({
             never in chat or browser storage. The app limits requests; provider
             free limits and billing settings still apply.
           </small>
+          <h3>Microphone input</h3>
+          <label>
+            <input type="checkbox" aria-label="Noise-reduced microphone" checked={filteredInput}
+              disabled={call||mic||busy||wake}
+              onChange={event=>{
+                const enabled=event.currentTarget.checked;
+                setFilteredInput(enabled);
+                localStorage.setItem("noise-reduction."+uid,enabled?"on":"off");
+              }}/>
+            Noise-reduced microphone (supported desktop Chromium browsers)
+          </label>
+          <small>Uses browser noise suppression, echo cancellation and gain control for recognition when speech-track input is supported. Processing is device-dependent. If speech stops working, switch off and retry with default microphone. Wake remains local-only.</small>
           <h3>Speaking voice</h3>
           <label>
             Browser voice

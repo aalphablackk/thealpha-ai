@@ -222,3 +222,11 @@ test("ordinary questions or discussion do not trigger written sharing", () => {
   ])
     assert.equal(callShareIntent(q), null);
 });
+
+test("calibrated local detector ignores steady fan but catches sustained speech rising above noise",()=>{
+  const detect=createVoiceActivityDetector();
+  for(let at=0;at<1500;at+=25)assert.equal(detect(0.015,at),false,"steady fan must not interrupt");
+  for(let at=1500;at<1600;at+=25)assert.equal(detect(0.028,at),false);
+  assert.equal(detect(0.028,1600),true);
+  assert.equal(detect(0.028,1650),false);
+});

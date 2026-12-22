@@ -2,7 +2,7 @@
 export function createVoiceActivityDetector({
   holdMs = 80,
   minRms = 0.006,
-  warmupMs = 50,
+  warmupMs = 150,
   onLevel,
 }: {
   holdMs?: number;
@@ -16,13 +16,16 @@ export function createVoiceActivityDetector({
   let fired = false;
   return (rms: number, at: number) => {
     if (fired || !Number.isFinite(rms) || !Number.isFinite(at)) return false;
-    first ??= at;
-    const threshold = Math.max(minRms, ambient * 2.6);
-    onLevel?.(rms, threshold);
-    if (at - first < warmupMs) {
-      if (rms < threshold) ambient = ambient * 0.9 + rms * 0.1;
+    if(first===null){first=at;ambient=Math.max(0.0015,rms);}
+    // Establish a real steady-noise floor before looking for an interruption.
+    // Never treat an already-running fan as a sudden rise from artificial silence.
+    if(at-first<warmupMs){
+      ambient=ambient*0.8+rms*0.2;
+      onLevel?.(rms,Math.max(minRms,ambient*1.8,ambient+0.003));
       return false;
     }
+    const threshold=Math.max(minRms,ambient*1.8,ambient+0.003);
+    onLevel?.(rms,threshold);
     if (rms >= threshold) {
       hot ??= at;
       if (at - hot >= holdMs) {
@@ -162,6 +165,14 @@ export function createInterruptionSession() {
           onVoice();
         }
       }, 25);
+      // Measure ~150ms before playback starts. Don't prolong the mic if the
+      // caller cancels; release clears the sampling interval immediately.
+      await new Promise<void>(resolve=>{
+        const finished=()=>{clearTimeout(wait);local.signal.removeEventListener("abort",finished);resolve();};
+        const wait=setTimeout(finished,175);
+        if(local.signal.aborted)finished();
+        else local.signal.addEventListener("abort",finished,{once:true});
+      });
     } catch (error) {
       release();
       throw error;

@@ -88,3 +88,8 @@
 ### Owner text acceptance feedback and jump-to-latest refinement
 - Owner reports text handling improved, no incomplete-reply continuation control needed in that test; real voice checks deferred. Added contextual Latest action and scroll-following state, preserving earlier-message reading while new replies stream or arrive. Phase 3 staged plan documented without implementing Phase 3 in the Phase 2 branch.
 - 88/88 automated tests, both type checks, production build and compiled JSDOM interface smoke passed. Simulated realistic scroll metrics and actual React scroll/new reply events; browser/mobile visual and physical voice remain unverified.
+
+### Fan interference and natural interruption review
+- Owner reports speech not recognized in a noisy environment, wants spoken barge-in during Alpha playback. Actual recognition used default browser capture; new foreground processed audio track on supported Chromium now receives browser noise/echo/gain constraints, local level meter and confirmed-settings status. Browser default remains labelled fallback, local wake unchanged.
+- Measured ambient calibration before playback, bounded no-transcript/finalization recovery, track cleanup on every terminal state. Real fan, recognition and acoustic interruption require owner hardware acceptance; no audio recorded, added charges or deployment.
+- 95/95 tests plus Worker/frontend types, production build and compiled JSDOM simulated calls passed, confirming conditioned track use, steady fan ignored, speech-energy barge-in, private context and full track release. Actual acoustic speech/wake remains user device acceptance.

@@ -92,7 +92,8 @@ class Recognition {
   static async available() {
     return "available";
   }
-  start() {
+  start(track) {
+    this.inputTrack=track;
     recognitions.push(this);
     this.onstart?.();
   }
@@ -148,10 +149,9 @@ Object.defineProperty(w.navigator, "mediaDevices", {
       assert.equal(options.video, false);
       bargeStarts++;
       const track = {
-        getSettings: () => ({ echoCancellation: true }),
-        stop() {
-          bargeStops++;
-        },
+        kind:"audio",readyState:"live",
+        getSettings: () => ({echoCancellation:true,noiseSuppression:true,autoGainControl:true}),
+        stop() {if(this.readyState==="live"){this.readyState="ended";bargeStops++;}},
       };
       return { getTracks: () => [track], getAudioTracks: () => [track] };
     },
@@ -659,6 +659,44 @@ recognitions[9].onerror({error:"not-allowed"});
 await until(() => w.document.querySelector(".wake-status")?.textContent.includes("permission denied"), "persistent wake error");
 assert.ok(button("Enable wake phrase"));
 assert.equal(recognitions.length, 10);
+// Known Chromium speech-track support exercises the actual processed input,
+ // not merely the interruption preflight. Simulated steady fan does not stop
+ // playback; a sustained rising signal stops it and opens recognition again.
+Object.defineProperty(w.navigator,"userAgent",{configurable:true,value:"Mozilla/5.0 Windows Chrome/140.0.0.0"});
+rms=0.015;
+const beforeFiltered=recognitions.length, beforeFilteredSpoken=spoken.length;
+click("Start voice call");
+await until(()=>recognitions.length===beforeFiltered+1,"filtered call starts");
+assert.ok(recognitions.at(-1).inputTrack);
+assert.equal(recognitions.at(-1).inputTrack.readyState,"live");
+await until(()=>w.document.querySelector(".recognition-input")?.textContent.includes("Noise suppression confirmed"),"confirmed filtered track status");
+await until(()=>w.document.querySelector('[aria-label="Speech recognition microphone level"]'),"filtered speech input meter");
+const firstCapture=recognitions.at(-1).inputTrack;
+recognitions.at(-1).hear("show tasks");
+await until(()=>spoken.length===beforeFilteredSpoken+1,"filtered call reply",5000);
+assert.equal(firstCapture.readyState,"ended");
+await until(()=>w.document.querySelector(".barge-status")?.textContent.includes("Hands-free listening"),"calibrated fan detector");
+await wait(400);
+assert.equal(recognitions.length,beforeFiltered+1,"steady fan must not interrupt");
+rms=0.028;
+await until(()=>recognitions.length===beforeFiltered+2,"voice rise interrupts without click",2500);
+assert.ok(recognitions.at(-1).inputTrack);
+rms=0.015;
+recognitions.at(-1).hear("Explain this briefly");
+await until(()=>spoken.length===beforeFilteredSpoken+2,"follow-up after barge-in",5000);
+assert.ok(requests.at(-1).messages.some(m=>m.content==="show tasks"),"private call context remains available");
+click("End call");
+await until(()=>button("Start voice call"),"filtered call ended");
+await wait(300);
+assert.equal(bargeStarts,bargeStops,"all microphone tracks released");
+assert.equal(recognitions.length,beforeFiltered+2);
+rms=0;
+click("Start voice call");
+await until(()=>recognitions.length===beforeFiltered+3,"filtered call for no-speech diagnostic");
+recognitions.at(-1).onerror({error:"no-speech"});
+await until(()=>w.document.body.textContent.includes("No speech recognized"),"specific no-speech diagnostic");
+assert.ok(button("Start voice call"));
+assert.equal(bargeStarts,bargeStops);
 // Clear history is destructive only after explicit approval. Escape and Cancel
 // preserve the completed turns and restore keyboard focus to the trigger.
 const initial = w.localStorage.getItem(chatKey);
@@ -726,6 +764,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();

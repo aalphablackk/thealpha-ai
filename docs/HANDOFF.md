@@ -92,3 +92,6 @@ Repaired aggregate-chunk limit bug in SSE parser; actual live Groq failure still
 
 ### Final Phase 2 text review and next phase planning
 Owner reports text replies now behaving well and has deferred physical voice checks; Continue appears only for incomplete replies. Added jump-to-latest and non-yanking scroll behaviour. Phase 2 remains reviewable with physical voice/wake acceptance outstanding; Phase 3 can be prepared as a dedicated review branch, never implying production acceptance. See [staged Phase 3 checklist](CHAT-FIRST-ASSISTANT.md#phase-3-staged-implementation-checklist-planning-only). Work on Phase 3 code is not included in Phase 2.
+
+### Noise-aware voice review
+Owner reported fan interference and wants natural spoken interruption. Actual recognition now optionally uses a constrained microphone track on supported desktop Chromium, with confirmed-settings status and local signal meter, bounded no-speech/finalization feedback and cancellation cleanup. Calibrate ambient fan level before playback; local sustained-energy interruption opens the next speech turn automatically. Actual acoustic performance and wake availability remain unverified. See [Windows and fan retest](PHASE-2-CONVERSATION.md#real-device-windows-verification). No paid service, remote wake or recording added.

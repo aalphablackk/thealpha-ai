@@ -1322,3 +1322,14 @@ pre {
 @media (max-width: 480px) {
   .conversation .latest-message { min-height: 40px; }
 }
+
+.conversation .recognition-input {
+  flex: none;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.conversation .recognition-input > small { font-size: 11px; }
