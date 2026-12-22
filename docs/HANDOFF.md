@@ -89,3 +89,6 @@ Added optional Cloudflare Workers AI and OpenRouter free adapters, with the docu
 
 ### Owner report: streaming truncation and continuation
 Repaired aggregate-chunk limit bug in SSE parser; actual live Groq failure still needs retest. Continue response sends bounded question + tail explicitly to the same or separately approved alternate provider and retains incomplete text across continuation errors/cancel. Retry restarts; one saved turn on completion. Automatic Smart prefers Gemini detailed/Groq quick, with configurable Groq-first/manual choices and unchanged free-only gates. See [owner stream report and routing](PHASE-2-CONVERSATION.md#owner-report-groq-stream-stopped-halfway-continue-without-starting-over).
+
+### Final Phase 2 text review and next phase planning
+Owner reports text replies now behaving well and has deferred physical voice checks; Continue appears only for incomplete replies. Added jump-to-latest and non-yanking scroll behaviour. Phase 2 remains reviewable with physical voice/wake acceptance outstanding; Phase 3 can be prepared as a dedicated review branch, never implying production acceptance. See [staged Phase 3 checklist](CHAT-FIRST-ASSISTANT.md#phase-3-staged-implementation-checklist-planning-only). Work on Phase 3 code is not included in Phase 2.

@@ -35,3 +35,20 @@ test("compact controls retain accessible names and activity panel is a bounded v
   assert.match(activity, /items\.filter\(item => item\.area === 0/);
   assert.match(activity, /Background external actions are not enabled/);
 });
+
+test("latest scroll geometry tolerates rounding, preserves away state, and supports short conversation", async () => {
+  const {latestScrollTop,isNearLatest}=await import("../src/conversationScroll.ts");
+  assert.equal(latestScrollTop({scrollHeight:1500,clientHeight:300,scrollTop:500}),1200);
+  assert.equal(isNearLatest({scrollHeight:1500,clientHeight:300,scrollTop:500}),false);
+  assert.equal(isNearLatest({scrollHeight:1500,clientHeight:300,scrollTop:1170.5}),true);
+  assert.equal(latestScrollTop({scrollHeight:100,clientHeight:300,scrollTop:0}),0);
+  assert.equal(isNearLatest({scrollHeight:100,clientHeight:300,scrollTop:0}),true);
+});
+test("jump to latest is an accessible in-flow control above the composer",()=>{
+  const ui=readFileSync("src/Assistant.tsx","utf8");
+  const css=readFileSync("src/style.css","utf8");
+  assert.match(ui,/onScroll=\{trackTranscriptScroll\}/);
+  assert.match(ui,/className="latest-message-row"[\s\S]*?aria-label="Jump to latest message"[\s\S]*?<form\s+className="ask"/);
+  assert.match(css,/\.conversation \.latest-message-row\s*\{[^}]*flex:\s*none[^}]*justify-content:\s*center/);
+  assert.doesNotMatch(css,/\.conversation \.latest-message-row\s*\{[^}]*position:\s*(fixed|absolute)/);
+});

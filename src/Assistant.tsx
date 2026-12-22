@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   Volume2,
   Mic,
@@ -15,6 +15,7 @@ import {
   AudioLines,
   Activity,
   MessageSquare,
+  ArrowDown,
 } from "lucide-react";
 import {
   careerIntent,
@@ -25,6 +26,7 @@ import {
 import Core from "./Core";
 import ActivityPanel from "./ActivityPanel";
 import MarkdownReply from "./MarkdownReply";
+import {isNearLatest, latestScrollTop} from "./conversationScroll";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
 import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
@@ -222,10 +224,61 @@ export default function Assistant({
     clear,
   } = useChatHistory(backend, uid);
   const transcript = useRef<HTMLDivElement>(null);
+  const previousTranscript = useRef<HTMLDivElement | null>(null);
+  const followLatest = useRef(true);
+  const rememberedTop = useRef(0);
+  const [showLatest, setShowLatest] = useState(false);
+  const hasTranscript = !!messages.length || !!partial;
+  function trackTranscriptScroll() {
+    const pane = transcript.current;
+    if (!chatHome || !pane) return;
+    rememberedTop.current = pane.scrollTop;
+    followLatest.current = isNearLatest(pane);
+    setShowLatest(!followLatest.current);
+  }
+  function jumpToLatest() {
+    const pane = transcript.current;
+    if (!pane) return;
+    followLatest.current = true;
+    // Instant jump avoids motion and guarantees the newest streamed text
+    // remains pinned even while the model is writing.
+    pane.focus({preventScroll:true});
+    pane.scrollTop = latestScrollTop(pane);
+    rememberedTop.current = pane.scrollTop;
+    setShowLatest(false);
+  }
+  useLayoutEffect(() => {
+    if (!chatHome || !hasTranscript) {
+      followLatest.current = true;
+      rememberedTop.current = 0;
+      previousTranscript.current = null;
+      setShowLatest(false);
+      return;
+    }
+    const pane = transcript.current;
+    if (!pane) {
+      // Settings and Activities temporarily replace the message pane.
+      previousTranscript.current = null;
+      return;
+    }
+    if (followLatest.current) pane.scrollTop = latestScrollTop(pane);
+    else if (previousTranscript.current !== pane) pane.scrollTop = rememberedTop.current;
+    previousTranscript.current = pane;
+    // An incoming reply must not pull someone away from earlier messages.
+    trackTranscriptScroll();
+  }, [messages.length, messages.at(-1)?.id, chatHome, partial?.a, hasTranscript, settings, activities]);
   useEffect(() => {
-    if (chatHome && transcript.current)
-      transcript.current.scrollTop = transcript.current.scrollHeight;
-  }, [messages.length, messages.at(-1)?.id, chatHome, partial?.a]);
+    const pane = transcript.current;
+    if (!chatHome || !pane || typeof ResizeObserver === "undefined") return;
+    // Composer growth, call controls or a resized window can change the
+    // viewport height. Follow only if the reader was already near the end.
+    const observer = new ResizeObserver(() => {
+      if (followLatest.current) pane.scrollTop = latestScrollTop(pane);
+      if (transcript.current === pane) trackTranscriptScroll();
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [chatHome, hasTranscript, settings, activities]);
   const [now, time] = useState(Date.now()),
     [end, setEnd] = useState(() =>
       Number(localStorage.getItem("timer." + uid) || 0),
@@ -1686,6 +1739,7 @@ export default function Assistant({
           <div
             className="answers"
             ref={transcript}
+            onScroll={trackTranscriptScroll}
             role="log"
             aria-label="Conversation history"
             tabIndex={0}
@@ -1765,6 +1819,14 @@ export default function Assistant({
             </p>
           </div>
         ))}
+      {chatHome && hasTranscript && !settings && !activities && showLatest && (
+        <div className="latest-message-row">
+          <button type="button" className="secondary latest-message" aria-label="Jump to latest message"
+            title="Jump to latest message" onClick={jumpToLatest}>
+            <ArrowDown aria-hidden="true" /> Latest
+          </button>
+        </div>
+      )}
       <form
         className="ask"
         onSubmit={(e) => {

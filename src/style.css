@@ -1298,3 +1298,27 @@ pre {
 .markdown-reply hr { border: 0; border-top: 1px solid var(--edge); margin: 1em 0; }
 .markdown-reply a { color: var(--blue); text-decoration: underline; }
 .markdown-table:focus-visible, .markdown-reply a:focus-visible { outline: 2px solid var(--blue); }
+
+/* A compact in-flow action above the composer: never cover messages or input. */
+.conversation .latest-message-row {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 3px 0;
+}
+.conversation .latest-message {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 18px;
+  color: var(--text);
+}
+.conversation .latest-message svg { width: 16px; height: 16px; }
+.conversation .latest-message:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (max-width: 480px) {
+  .conversation .latest-message { min-height: 40px; }
+}

@@ -454,14 +454,43 @@ assert.equal(requests.at(-1).provider,"groq");
 assert.equal(JSON.parse(w.localStorage.getItem("alpha.demo.chat.v1")).at(-1).a,"Large batch completed");
 responseMode="default";
 
+// JSDOM has no layout engine: provide realistic scroll geometry to verify
+// actual React handlers and new-message effects, separately from visual QA.
+const pane=w.document.querySelector(".conversation .answers");
+let measuredHeight=1500;
+Object.defineProperty(pane,"scrollHeight",{configurable:true,get:()=>measuredHeight});
+Object.defineProperty(pane,"clientHeight",{configurable:true,get:()=>300});
+pane.scrollTop=1200;
+pane.dispatchEvent(new w.Event("scroll",{bubbles:false}));
+assert.equal(button("Jump to latest message"),undefined);
+pane.scrollTop=300;
+pane.dispatchEvent(new w.Event("scroll",{bubbles:false}));
+await until(()=>button("Jump to latest message"),"jump appears when reading earlier chat");
+assert.equal(pane.scrollTop,300);
+const beforeReadingReply=countNow();
+measuredHeight=1600;
+type("Give me a quick example");
+await until(()=>!button("Send").disabled,"send while reading older chat");
+click("Send");
+await until(()=>countNow()===beforeReadingReply+1&&input().value==="","new completed reply while reading");
+assert.equal(pane.scrollTop,300,"completed reply must not yank reader");
+assert.ok(button("Jump to latest message"));
 type("Explain mango trees");
 await until(() => !button("Send").disabled, "send again");
 stall = true;
+measuredHeight=1800;
 click("Send");
 await until(
   () => w.document.body.textContent.includes("partial output"),
   "partial stream",
 );
+assert.equal(pane.scrollTop,300,"new streaming content must not yank the reader");
+const jump=button("Jump to latest message");
+jump.focus();
+jump.click();
+await until(()=>!button("Jump to latest message"),"jump hides at latest");
+assert.equal(pane.scrollTop,1500);
+assert.equal(w.document.activeElement,pane,"focus returns to the conversation");
 click("Stop reply");
 await until(
   () => w.document.body.textContent.includes("Reply cancelled"),
@@ -697,6 +726,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();

@@ -1,6 +1,6 @@
 # Alpha AI — chat-first personal assistant roadmap
 
-Date: 22 December 2026. Status: Phase 1 accepted and merged to main; Phase 2 review branch implements streamed model adapters and private foreground voice calls with experimental local speech-energy interruption. Owner reported a local cloud-model response; real acoustic/device acceptance remains open. Other phases are proposed, no deployment.
+Date: 22 December 2026. Status: Phase 1 accepted and merged to main; Phase 2 review branch implements streamed model adapters and private foreground voice calls with experimental local speech-energy interruption. Owner reported improved text responses in local review; real acoustic/device acceptance remains open. Phase 2 remains unmerged pending acceptance. Other phases are proposed, no deployment.
 Baseline: [42360c5](https://github.com/aalphablackk/thealpha-ai/commit/42360c5f3e126ed3edbb6d9df18387ac20ccf3f0) on feature/career-digests-and-voice. Preserve existing functional career, Firebase, local-command and workspace code. Do not merge or deploy this planning branch without owner review.
 
 ## Product vision
@@ -87,3 +87,13 @@ Use the owner's documentation-first workflow: each phase on a dedicated branch, 
 ## Handoff and first implementation task
 
 Phase 1 and its earlier career foundation were accepted and merged to main via PR #3, baseline 1648d2cf63daaeaf8214d4d1cbea6a028e196ff2. Phase 2 is on a new review branch. See [Phase 2 setup, evidence, and outstanding acceptance](PHASE-2-CONVERSATION.md). Each phase records changed files, decisions, tests with mock/live distinction, screenshots, remaining risks, branch/commit and next action. Preserve working Firebase security and career scheduling; no real credentials or personal account records in this public repo.
+
+## Phase 3 staged implementation checklist (planning only)
+
+Start on a dedicated branch from the reviewed Phase 2 baseline, not main or an unrelated checkout. Do not claim Phase 2 acoustic acceptance until the owner checks actual hardware.
+
+1. **Private editable memory:** structured owner facts and summaries with source/date, explicit save/edit/delete/disable and account isolation. Verify persistence across sessions and revoke/delete, and confirm no silent disclosure to models or tools. Private spoken call history remains RAM-only unless explicitly shared.
+2. **Typed read-only tool registry:** provider-neutral manifests and schema validation, per-tool identity/authorization and availability, explicit scopes, timeouts and quotas, cancellation, error/evidence state. Never allow untrusted results to create instructions or new tool permissions.
+3. **Initial research tools:** reuse supported career search, add read-only GitHub queries and public-source research using verified supported services; show original links and uncertainty. Keep real private credentials server-side.
+4. **Chat result cards:** source-linked results and visible read-only tool progress/permission state. Expose only configured and owner-authorized tools to a model; do not equate generated prose with verified tool results.
+5. **Acceptance:** test memory persistence/edit/delete across accounts, denial and revocation, actual public research results and provider outages, untrusted tool data; register one new read-only test capability and prove it routes without changing core chat UI/orchestrator. Keep associated test evidence and handoff in the branch. Writes, external website actions, and durable automation remain later phases.
