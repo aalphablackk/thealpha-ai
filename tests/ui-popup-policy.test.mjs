@@ -28,10 +28,23 @@ test("application source does not invoke native JavaScript alert, confirm or pro
 test("help describes cloud or local model and call controls without external autonomy claims", () => {
   const result = command("what can you do", [], 0, new Date("2026-12-22"));
   assert.match(result.answer, /cloud or on-device AI model/);
+  assert.match(result.answer, /## Learn & create/);
+  assert.match(result.answer, /## Stay organized/);
+  assert.match(result.answer, /## Career & study/);
+  assert.match(result.answer, /## Voice and chat/);
   assert.match(result.answer, /Start voice call/);
   assert.match(result.answer, /cannot independently operate external websites/);
   assert.doesNotMatch(
     result.answer,
     /Enable on-device AI for open-ended questions/,
   );
+});
+
+test("capabilities reflect the chosen model and retain a concise separate spoken variant",()=>{
+  const result=command("what can you do?",[],0,new Date(),false,{modelName:"Groq"});
+  assert.match(result.answer,/\*\*Groq\*\*/);
+  assert.match(result.speechAnswer,/With Groq selected/);
+  assert.doesNotMatch(result.speechAnswer,/##|\*\*/);
+  assert.ok(result.speechAnswer.length<result.answer.length);
+  assert.match(command("how are you?",[],0).answer,/ready to help/);
 });

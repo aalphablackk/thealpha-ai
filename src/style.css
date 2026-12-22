@@ -1274,3 +1274,27 @@ pre {
 }
 .conversation span.state { display: inline-flex; align-items: center; justify-content: center; width: fit-content; color: var(--muted); font-size: 12px; }
 .conversation .icon-control:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Semantic Markdown in both saved and streaming replies. */
+.markdown-reply { white-space: normal; min-width: 0; overflow-wrap: anywhere; width: 100%; }
+.markdown-reply > :first-child { margin-top: 0; }
+.markdown-reply > :last-child { margin-bottom: 0; }
+.markdown-reply p { white-space: pre-line; margin: .65em 0; }
+.markdown-reply h1, .markdown-reply h2, .markdown-reply h3,
+.markdown-reply h4, .markdown-reply h5, .markdown-reply h6 { line-height: 1.3; margin: 1em 0 .45em; text-align: left; }
+.markdown-reply h1 { font-size: 1.5em; }
+.markdown-reply h2 { font-size: 1.3em; }
+.markdown-reply h3 { font-size: 1.15em; }
+.markdown-reply ul, .markdown-reply ol { margin: .65em 0; padding-left: 1.5em; }
+.markdown-reply li { margin: .2em 0; }
+.markdown-reply pre, .markdown-table { max-width: 100%; overflow-x: auto; }
+.markdown-reply pre { white-space: pre; background: #101c2a; border: 1px solid var(--edge); border-radius: 10px; padding: 12px; }
+.markdown-reply code { font-family: monospace; font-size: .92em; padding: 2px 4px; background: #101c2a; border-radius: 4px; }
+.markdown-reply pre code { padding: 0; background: transparent; }
+.markdown-reply table { border-collapse: collapse; width: 100%; margin: .6em 0; font-size: .92em; }
+.markdown-reply th, .markdown-reply td { border: 1px solid var(--edge); text-align: left; padding: 8px 10px; min-width: 85px; }
+.markdown-reply th { background: #1b3045; }
+.markdown-reply blockquote { border-left: 3px solid var(--blue); padding-left: 12px; margin: .6em 0; }
+.markdown-reply hr { border: 0; border-top: 1px solid var(--edge); margin: 1em 0; }
+.markdown-reply a { color: var(--blue); text-decoration: underline; }
+.markdown-table:focus-visible, .markdown-reply a:focus-visible { outline: 2px solid var(--blue); }

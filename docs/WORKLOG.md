@@ -65,3 +65,11 @@
 - Owner reported that natural spoken interruption failed without a manual click. Call start now performs echo-safe mic preflight and arms automatically for responses; a shared call audio context avoids repeated resume latency. Playback waits briefly for detection readiness. Lower-energy 80 ms sustained detector and visible input/threshold/status/fallback make real-device debugging possible. No raw audio recording, upload or simultaneous playback recognition; leading speech and echo quality still need owner testing.
 - Kept Alpha visual identity/navigation, constrained chat to viewport, separated scrolling conversation from compact persistent call surface and composer. No workspace redesign.
 - 62 tests pass, both TS checks/build and mocked UI regression pass, with low-energy automatic interruption, no unrequested share and fixed shell. Owner hardware/visual acceptance remains outstanding; no merge or deployment.
+
+### Owner review: Markdown response, truncated answer, wake capability and provider fallback
+- Baseline PR #4 head `0fddba7`. Found 700-token cap and incorrectly successful length finish; implemented bounded larger output and failed-stream recovery.
+- Added pinned MIT Markdown rendering packages, safe content restrictions, table/code styling and public incomplete-reply retry state. Private calls preserve existing privacy.
+- Groq default with optional session-approved Gemini fallback for pre-output temporary upstream rejection only; separate request budget slots, manual selection preserved. No secret, account, deployment or billing changes.
+- Wake capability probes command-quality local UK/US packs, with clearer unsupported notice, explicit installation and no remote standby fallback. Actual wake compatibility remains device-dependent.
+- Verification: 76 automated tests passed; Worker and frontend type checks and Vite production build passed. Compiled JSDOM UI smoke passed with mocked providers and devices, including Markdown semantic output, unsafe link/image/HTML removal, partial length recovery, and approved Groq-to-Gemini fallback. Live device/provider acceptance remains pending.
+- Owner requested a structured “What can you do?” reply. Added a local dynamic Markdown catalogue and concise spoken answer; a greeting no longer needs a model call. Common Markdown decorations are stripped for reading aloud.

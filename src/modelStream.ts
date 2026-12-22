@@ -16,7 +16,9 @@ export async function readModelStream(stream: ReadableStream<Uint8Array>, onText
       if (text.length > 24000) throw Error("Reply exceeded the permitted length.");
       onText(text);
     }
-    if (choice?.finish_reason === "stop" || choice?.finish_reason === "length") finished = true;
+    if (choice?.finish_reason === "length")
+      throw Error("The provider reached its output limit. This answer is incomplete; retry or ask for a shorter section.");
+    if (choice?.finish_reason === "stop") finished = true;
     else if (choice?.finish_reason) throw Error("Provider could not finish the reply.");
   };
   const cancel = () => { void reader.cancel().catch(() => {}); };

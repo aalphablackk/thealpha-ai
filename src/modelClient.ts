@@ -2,6 +2,7 @@ import { readModelStream } from "./modelStream";
 import type { ChatMessage } from "./modelHistory";
 export { modelHistory } from "./modelHistory";
 import type { Backend } from "./firebase";
+import { ProviderRequestError } from "./providerFallback";
 export type ProviderOption = { id: string; name: string; model: string };
 function endpoint() {
   const value = import.meta.env.VITE_MODEL_WORKER_URL?.trim();
@@ -24,7 +25,7 @@ async function request(path: string, backend: Backend | null, init: RequestInit 
   const res = await fetch(base + path, { ...init, headers, redirect: "error", cache: "no-store", credentials: "omit" });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw Error(typeof body.error === "string" ? body.error : "Model service unavailable.");
+    throw new ProviderRequestError(typeof body.error === "string" ? body.error : "Model service unavailable.", body.retryable === true);
   }
   return res;
 }

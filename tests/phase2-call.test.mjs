@@ -115,3 +115,41 @@ test("wake permission and recognizer errors explain why listener stopped", async
   r.onend();
   assert.match(reason,/permission denied/i);
 });
+
+test("wake capability probes short command instead of requiring full dictation",async()=>{
+  let local=false, starts=0;
+  class R {
+    processLocally=false;
+    static async available(options){
+      assert.equal(options.processLocally,true);
+      return options.quality==="command"&&options.langs[0]==="en-US"?"available":"unavailable";
+    }
+    start(){ starts++; local=this.processLocally; }
+    abort(){}
+  }
+  const c=new AbortController();
+  await startWakeListener(R,c.signal,()=>assert.fail(),()=>assert.fail());
+  assert.equal(starts,1);
+  assert.equal(local,true);
+  c.abort();
+});
+test("no local command pack produces actionable notice and never starts remote recognition",async()=>{
+  let starts=0;
+  class R {
+    processLocally=false;
+    static async available(){return "unavailable";}
+    start(){starts++;}
+  }
+  await assert.rejects(startWakeListener(R,new AbortController().signal,()=>assert.fail(),()=>assert.fail()),/no downloadable or installed.*Start voice call.*never sends standby microphone audio/i);
+  assert.equal(starts,0);
+});
+
+test("spoken Markdown omits decorative syntax, preserving readable content",async()=>{
+  const {markdownSpeechText}=await import("../src/speechChunks.ts");
+  const answer=markdownSpeechText("## Overview\n- **Model**\n| Stage | Goal |\n| --- | --- |\n| Fit | Accuracy |\n`print()`");
+  assert.match(answer,/Overview/);
+  assert.match(answer,/Model/);
+  assert.match(answer,/Fit,\s+Accuracy/);
+  assert.match(answer,/print\(\)/);
+  assert.doesNotMatch(answer,/[#*`|]/);
+});

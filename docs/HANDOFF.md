@@ -78,3 +78,8 @@ Phase 2 defaults refinement: automatic Groq when configured, first-use cloud con
 Wake diagnostics refinement: persistent reasons in the call controls, explicit local pack installation consent with data caveat, UK/US fallback and matching call locale. No automatic download or remote wake.
 
 Chat polish: compact accessible icon buttons, call controls and an Activities view grounded in saved workspace records and current session state. Reply mode and history-clear moved into Settings; no new external automation.
+
+### Owner feedback: Markdown, length and provider routing
+The review now uses safe semantic Markdown for model output, rejects a length finish as incomplete and keeps failed public text visible without saving it. The bounded output allowance is 4096 and GPT-OSS uses low reasoning effort. Optional Gemini failover uses explicit in-app session consent before sending context to both configured providers; only temporary upstream failure before tokens qualifies, and both attempts count toward the same budget. No automatic paid upgrades. Wake checks command-quality local packs and explains device limitations; no remote standby. Pull and run npm ci before restarting the review branch. Real provider, browser and local wake acceptance remains open. See [Phase 2 handoff](PHASE-2-CONVERSATION.md#owner-review-markdown-incomplete-output-provider-routing).
+
+Capability help is now grouped by implemented function, dynamic selected-model state, and future limitations; the spoken answer is intentionally concise and no cloud request is needed for help or common greetings.

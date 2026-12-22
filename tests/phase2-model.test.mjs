@@ -44,7 +44,7 @@ test("gateway sends bounded history only to selected fixed URL with server key a
       assert.equal(init.redirect,"error");
       assert.equal(init.headers.Authorization,id==="groq"?"Bearer test-key":"Bearer test-key-two");
       const body=JSON.parse(init.body); assert.equal(body.model,id==="groq"?"sample-groq":"sample-gemini");
-      assert.equal(body.max_tokens,700); assert.equal(body.stream,true); assert.equal(body.messages[0].role,"system");
+      assert.equal(id === "groq" ? body.max_completion_tokens : body.max_tokens,4096); assert.equal(body.stream,true); assert.equal(body.messages[0].role,"system");
       return sse(delta("Hello"),"data: [DONE]");
     });
     assert.equal(response.status,200);
@@ -103,4 +103,36 @@ test("production owner model requests check atomic D1 quota before upstream",asy
   assert.equal(denied.status,429);
   assert.match(query,/count<30 RETURNING count/);
   assert.equal(params[0],"owner");
+});
+
+test("length finish reason is incomplete even after visible text and a DONE marker", async () => {
+  const visible=[];
+  await assert.rejects(readModelStream(sse(delta("## ML roadmap"), 'data: {"choices":[{"finish_reason":"length"}]}', "data: [DONE]").body, value => visible.push(value)), /output limit.*incomplete/i);
+  assert.deepEqual(visible, ["## ML roadmap"]);
+});
+test("GPT-OSS gets a bigger bounded token allowance and low reasoning; other Groq models do not get incompatible parameters", async () => {
+  for (const model of ["openai/gpt-oss-20b","other-model"]) {
+    await modelChat(req(payload),{...env,GROQ_MODEL:model},async()=>true,async(url,init)=>{
+      const body=JSON.parse(init.body);
+      assert.equal(body.max_completion_tokens,4096);
+      assert.equal(body.reasoning_effort,model.startsWith("openai/gpt-oss")?"low":undefined);
+      return sse(delta("Finished"),'data: {"choices":[{"finish_reason":"stop"}]}',"data: [DONE]");
+    });
+  }
+});
+test("gateway distinguishes temporary upstream failures from local budget and bad credentials", async () => {
+  for (const status of [429,503,401,400]) {
+    const response=await modelChat(req(payload),env,async()=>true,async()=>new Response("upstream",{status}));
+    assert.equal((await response.json()).retryable,status===429||status>=500);
+  }
+  const budget=await modelChat(req(payload),env,async()=>false,async()=>assert.fail("upstream"));
+  assert.equal((await budget.json()).retryable,false);
+});
+test("only automatic consented Gemini fallback before any Groq token and only temporary upstream errors", async () => {
+  const {eligibleFallback,ProviderRequestError}=await import("../src/providerFallback.ts");
+  const base={automatic:true,enabled:true,primary:"groq",configured:[{id:"groq"},{id:"gemini"}],consented:new Set(["gemini"]),received:false,aborted:false,error:new ProviderRequestError("temporary",true)};
+  assert.equal(eligibleFallback(base),true);
+  for (const change of [{automatic:false},{enabled:false},{primary:"gemini"},{configured:[{id:"groq"}]},{consented:new Set()},{received:true},{aborted:true},{error:new Error("length")},{error:new ProviderRequestError("not retryable",false)}]) {
+    assert.equal(eligibleFallback({...base,...change}),false);
+  }
 });

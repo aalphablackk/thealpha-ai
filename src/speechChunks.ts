@@ -13,3 +13,19 @@ export function speechChunks(text: string, max = 350): string[] {
   }
   return result;
 }
+
+/** Speak the content, rather than Markdown's decorative delimiters. */
+export function markdownSpeechText(text: string): string {
+  return text
+    .replace(/^\s*~~~.*$|^\s*`{3}.*$/gm, "")
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*_]{3,}\s*$/gm, "")
+    .replace(/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{0,}:?\s*\|?\s*$/gm, "")
+    .replace(/^\s*[-+*]\s+/gm, "")
+    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/(\*\*|__|~~)(.+?)\1/g, "$2")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*\|(.+)\|\s*$/gm, (_, row: string) => row.split("|").map(cell => cell.trim()).join(", "))
+    .trim();
+}

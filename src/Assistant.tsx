@@ -24,6 +24,7 @@ import {
 } from "./conversation";
 import Core from "./Core";
 import ActivityPanel from "./ActivityPanel";
+import MarkdownReply from "./MarkdownReply";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
 import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
@@ -35,10 +36,11 @@ import {
 } from "./callConversation";
 import { preferredVoice } from "./voicePreference";
 import { resolveProvider } from "./providerPreference";
+import { eligibleFallback } from "./providerFallback";
 import { createInterruptionSession } from "./voiceActivity";
 import { recentTurns, type ChatTurn } from "./chatHistory";
 import { useConfirmation } from "./useConfirmation";
-import { speechChunks } from "./speechChunks";
+import { speechChunks, markdownSpeechText } from "./speechChunks";
 import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, type RecognitionConstructor } from "./wakeWord";
 import {
   askProvider,
@@ -116,7 +118,8 @@ export default function Assistant({
   );
   const [providerChoice, setProviderChoice] = useState(() => localStorage.getItem("provider." + uid) ?? "auto");
   const provider = resolveProvider(providerChoice, providers);
-  const consented = useRef("");
+  const consented = useRef(new Set<string>());
+  const [fallbackEnabled, setFallbackEnabled] = useState(false);
   function selectProvider(choice: string) {
     setProviderChoice(choice);
     localStorage.setItem("provider." + uid, choice);
@@ -131,7 +134,7 @@ export default function Assistant({
     }, trigger);
   }
   const [cloud, setCloud] = useState<AbortController | null>(null);
-  const [partial, setPartial] = useState<{ q: string; a: string } | null>(null);
+  const [partial, setPartial] = useState<{ q: string; a: string; failed?: boolean } | null>(null);
   const [call, setCall] = useState(false);
   const [callMuted, setCallMuted] = useState(false);
   const [typingPaused, setTypingPaused] = useState(false);
@@ -279,7 +282,8 @@ export default function Assistant({
       const next = await getProviders(backend);
       if (!mounted.current) return;
       setProviders(next);
-      consented.current = "";
+      consented.current.clear();
+      setFallbackEnabled(false);
       setProviderStatus(
         next.length
           ? "Groq is the automatic default when configured. Confirm cloud use on the first question."
@@ -306,7 +310,7 @@ export default function Assistant({
       if (followUp) callLife.end();
       return;
     }
-    const chunks = speechChunks(answer);
+    const chunks = speechChunks(markdownSpeechText(answer));
     let index = 0;
     function speakNext() {
       if (generation !== speechGeneration.current || !mounted.current) return;
@@ -542,7 +546,8 @@ export default function Assistant({
       }
       llm.current = e;
       setEngine(e);
-      consented.current = "";
+      consented.current.clear();
+      setFallbackEnabled(false);
       selectProvider("");
       show(false);
       tip("On-device AI is ready.");
@@ -586,7 +591,11 @@ export default function Assistant({
     stop();
     tip("");
     wait(true);
+    setPartial(null);
     let a = "";
+    let spokenAnswer: string | undefined;
+    let received = "";
+    let preservePartial = false;
     let complete = false;
     try {
       if (sharing?.kind === "last") {
@@ -615,6 +624,7 @@ export default function Assistant({
         end,
         new Date(),
         alarm,
+        { modelName: provider ? providers.find(p => p.id === provider)?.name : engine ? "On-device AI" : undefined },
       );
       const add = q.match(
         /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
@@ -648,15 +658,16 @@ export default function Assistant({
           if (updates.length) await write(updates);
         }
         a = result.answer;
+        spokenAnswer = result.speechAnswer;
       } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
         a = summary(items, area, today);
       else if (provider) {
-        if (consented.current !== provider) {
+        if (!consented.current.has(provider)) {
           if (!await approveProvider(provider) || !mounted.current || (beganInCall && !callLife.isActive())) {
             tip("Cloud request not sent.");
             return;
           }
-          consented.current = provider;
+          consented.current.add(provider);
         }
         const request = new AbortController();
         modelRequest.current = request;
@@ -677,16 +688,28 @@ export default function Assistant({
               },
             ]
           : history;
-        a = await askProvider(
-          backend,
-          provider,
-          modelHistory(context, q),
-          (text) => {
-            if (!privateVoice && mounted.current && !request.signal.aborted)
-              setPartial({ q, a: text });
-          },
-          request.signal,
-        );
+        let receivedToken = false;
+        const payload = modelHistory(context, q);
+        const onText = (text: string) => {
+          if (text.length) receivedToken = true;
+          if (!privateVoice && mounted.current && !request.signal.aborted) {
+            received = text;
+            setPartial({ q, a: text });
+          }
+        };
+        try {
+          a = await askProvider(backend, provider, payload, onText, request.signal);
+          if (mounted.current) tip("Reply from " + (providers.find(p => p.id === provider)?.name || provider) + ".");
+        } catch (error) {
+          if (!eligibleFallback({
+            automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: provider,
+            configured: providers, consented: consented.current, received: receivedToken,
+            aborted: request.signal.aborted || !mounted.current, error,
+          })) throw error;
+          tip("Groq temporarily unavailable. Trying approved Gemini once…");
+          a = await askProvider(backend, "gemini", payload, onText, request.signal);
+          if (mounted.current) tip("Reply from Gemini (Groq temporarily unavailable).");
+        }
         if (request.signal.aborted || !mounted.current)
           throw Error("Reply cancelled.");
       } else if (engine) {
@@ -752,9 +775,12 @@ export default function Assistant({
         mounted.current &&
         (callLife.isActive() || (!beganInCall && shouldSpeak(mode, spoken)))
       )
-        say(a, callLife.isActive(), privateVoice);
+        say(spokenAnswer || a, callLife.isActive(), privateVoice);
       show(false);
     } catch (e) {
+      // Failed public replies remain visible, but never become completed/saved turns.
+      preservePartial = !!received.trim() && !privateVoice && !modelRequest.current?.signal.aborted;
+      if (mounted.current && preservePartial) setPartial({ q, a: received, failed: true });
       if (mounted.current)
         tip(
           modelRequest.current?.signal.aborted
@@ -771,7 +797,7 @@ export default function Assistant({
       inFlight.current = false;
       if (mounted.current) {
         setCloud(null);
-        setPartial(null);
+        if (!preservePartial) setPartial(null);
         wait(false);
         if (restartAfterInterrupt.current) {
           restartAfterInterrupt.current = false;
@@ -805,10 +831,13 @@ export default function Assistant({
     wait(true);
     try {
       await clear();
+      setPartial(null);
       llm.current?.close();
       llm.current = null;
       setEngine(null);
       selectProvider("");
+      consented.current.clear();
+      setFallbackEnabled(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
     } catch (err) {
@@ -1380,8 +1409,9 @@ export default function Assistant({
                 const next = trigger.value;
                 if (next && next !== "auto") {
                   if (!await approveProvider(next, trigger) || !mounted.current || inFlight.current) return;
-                  consented.current = next;
-                } else consented.current = "";
+                  consented.current.add(next);
+                } else consented.current.clear();
+                setFallbackEnabled(false);
                 if (next && engine) {
                   engine.close();
                   setEngine(null);
@@ -1406,6 +1436,29 @@ export default function Assistant({
             </select>
           </label>
           <small role="status">{providerStatus}</small>
+          {providerChoice === "auto" && provider === "groq" && providers.some(p => p.id === "gemini") && (
+            <label>
+              <input type="checkbox" checked={fallbackEnabled} disabled={busy}
+                onChange={async (event) => {
+                  if (!event.currentTarget.checked) {
+                    setFallbackEnabled(false);
+                    consented.current.delete("gemini");
+                    return;
+                  }
+                  const trigger = event.currentTarget;
+                  const accepted = await confirmation.ask({
+                    title: "Allow Gemini fallback this session?",
+                    description: "Only if Groq has a temporary upstream error or rate limit before sending any answer, Alpha may send the same question and bounded conversation context to configured Gemini once. Both attempts count toward the request budget. Free limits depend on each provider and their billing settings. No other fallback is used.",
+                    confirmLabel: "Allow Gemini fallback",
+                    focusFallback: settingsButton.current,
+                  }, trigger);
+                  if (!accepted || !mounted.current || inFlight.current) return;
+                  consented.current.add("gemini");
+                  setFallbackEnabled(true);
+                }} />
+              Use Gemini for temporary Groq failures (this session)
+            </label>
+          )}
           <button
             type="button"
             className="link"
@@ -1566,7 +1619,7 @@ export default function Assistant({
             ).map((m) => (
               <section key={m.id}>
                 <b className="user-message">{m.q}</b>
-                <p className="alpha-message">{m.a}</p>
+                <MarkdownReply text={m.a} />
                 <button
                   className="link"
                   disabled={busy}
@@ -1596,13 +1649,14 @@ export default function Assistant({
             {partial && (
               <section
                 className="streaming-reply"
-                aria-label="Generating reply"
+                aria-label={partial.failed ? "Incomplete reply" : "Generating reply"}
               >
                 <b className="user-message">{partial.q}</b>
-                <p className="alpha-message" aria-live="off">
-                  {partial.a || "Thinking…"}
-                </p>
-                <small role="status">Generating reply…</small>
+                <MarkdownReply text={partial.a || "Thinking…"} streaming={!partial.failed} />
+                {partial.failed ? <>
+                  <small role="status">Incomplete reply · not saved to history.</small>
+                  <button className="secondary" type="button" disabled={busy} onClick={() => void ask(partial.q)}>Retry reply</button>
+                </> : <small role="status">Generating reply…</small>}
               </section>
             )}
             {history && !chatHome && (

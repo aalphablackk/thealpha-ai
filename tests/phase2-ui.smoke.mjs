@@ -174,7 +174,7 @@ w.AudioContext = class {
     this.state = "closed";
   }
 };
-let stall = false;
+let stall = false, responseMode = 'default';
 w.fetch = async (url, init = {}) => {
   url = String(url);
   if (url.includes("/__/firebase/init.json"))
@@ -187,6 +187,12 @@ w.fetch = async (url, init = {}) => {
   if (url === "/__alpha/model/chat") {
     const body = JSON.parse(init.body);
     requests.push(body);
+    if (responseMode === "rate-limit" && body.provider === "groq")
+      return Response.json({error:"Provider quota reached.",retryable:true},{status:429});
+    if (responseMode === "length")
+      return new Response('data: {"choices":[{"delta":{"content":"Incomplete example"}}]}\ndata: {"choices":[{"finish_reason":"length"}]}\ndata: [DONE]\n');
+    if (responseMode === "markdown")
+      return new Response("data: "+JSON.stringify({choices:[{delta:{content:"## Roadmap\n\n| Goal | Why |\n| --- | --- |\n| **Model** | Fit |\n\n- Lesson\n\n\`\`\`py\nprint('hi')\n\`\`\`\n\n<script>alert(1)</script>\n\n[bad](javascript:alert) ![bad](https://example.com/image.png) [safe](https://example.com/)"}}]})+"\ndata: [DONE]\n");
     if (stall)
       return new Response(
         new ReadableStream({
@@ -334,6 +340,59 @@ await until(
 assert.equal(requests.length, 1);
 assert.equal(requests[0].provider, "groq");
 await until(() => input().value === "", "draft clears");
+const countNow = () => JSON.parse(w.localStorage.getItem("alpha.demo.chat.v1") || "[]").length;
+const beforeHelp=countNow(), beforeHelpProvider=requests.length;
+type("What can you do?");
+await until(()=>!button("Send").disabled,"help ready");
+click("Send");
+await until(()=>countNow()===beforeHelp+1 && input().value==="", "structured help answer");
+const helpPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
+assert.deepEqual([...helpPanel.querySelectorAll("h2")].map(h=>h.textContent),["Learn & create","Stay organized","Career & study","Voice and chat","Still in development"]);
+assert.match(helpPanel.textContent,/Groq/);
+assert.equal(requests.length,beforeHelpProvider);
+const beforeMarkdown=countNow();
+responseMode="markdown";
+type("Explain ML roadmap");
+await until(() => !button("Send").disabled, "Markdown request ready");
+click("Send");
+await until(() => countNow()===beforeMarkdown+1 && input().value==="", "Markdown answer saved");
+const markdownPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
+assert.equal(markdownPanel.querySelector("h2").textContent,"Roadmap");
+assert.equal(markdownPanel.querySelector("table th").textContent,"Goal");
+assert.equal(markdownPanel.querySelector("strong").textContent,"Model");
+assert.ok(markdownPanel.querySelector("pre code"));
+assert.equal(markdownPanel.querySelector("script,img,a[href^='javascript:']"),null);
+assert.ok(markdownPanel.querySelector("a[href='https://example.com/']"));
+responseMode="length";
+type("Give me a longer answer");
+await until(() => !button("Send").disabled, "length request ready");
+click("Send");
+await until(() => button("Retry reply"), "length visible recovery control");
+assert.equal(countNow(),beforeMarkdown+1);
+assert.match(w.document.querySelector(".streaming-reply").textContent,/Incomplete example.*Incomplete reply/s);
+assert.equal(input().value,"Give me a longer answer");
+responseMode="default";
+click("Retry reply");
+await until(() => countNow()===beforeMarkdown+2 && input().value==="", "retry completes");
+assert.equal(button("Retry reply"),undefined);
+click("AI model settings");
+const fallbackToggle=await until(()=>w.document.querySelector('input[type="checkbox"]'),"fallback toggle");
+fallbackToggle.click();
+await until(()=>confirmation(),"fallback approval");
+confirmButton("Allow Gemini fallback").click();
+await closeConfirmation();
+await until(()=>fallbackToggle.checked,"Gemini session consent");
+click("Back to chat");
+responseMode="rate-limit";
+type("Explain a fallback example");
+await until(()=>!button("Send").disabled,"fallback draft ready");
+const beforeFallback=requests.length;
+click("Send");
+await until(()=>countNow()===beforeMarkdown+3 && input().value==="", "fallback answered");
+assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini"]);
+assert.match(w.document.querySelector(".assistant .hint").textContent,/Reply from Gemini/);
+responseMode="default";
+
 type("Explain mango trees");
 await until(() => !button("Send").disabled, "send again");
 stall = true;
@@ -577,6 +636,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety and incomplete retry, consented Gemini fallback, automatic followups, mute/resume, speech-energy interruption, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();
