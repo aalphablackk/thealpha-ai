@@ -285,7 +285,7 @@ await until(
   () => w.document.activeElement === select,
   "provider trigger focus restored",
 );
-assert.equal(select.value, "");
+assert.equal(select.value, "auto");
 assert.equal(requests.length, 0);
 chooseGroq();
 await until(() => confirmation(), "provider confirmation reopened");
@@ -306,9 +306,17 @@ function type(text) {
   setter.call(el, text);
   el.dispatchEvent(new w.Event("input", { bubbles: true }));
 }
+click("AI model settings");
+const automatic = await until(() => w.document.querySelector('[aria-label="Cloud provider"]'), "automatic provider choice");
+automatic.value = "auto";
+automatic.dispatchEvent(new w.Event("change", { bubbles: true }));
+click("Back to chat");
 type("Explain banana trees");
 await until(() => button("Send") && !button("Send").disabled, "send input");
 click("Send");
+await until(() => confirmation(), "automatic Groq first-use consent");
+assert.equal(requests.length, 0);
+confirmButton("Connect provider").click();
 await until(
   () => w.document.body.textContent.includes("Mocked response"),
   "stream completes",

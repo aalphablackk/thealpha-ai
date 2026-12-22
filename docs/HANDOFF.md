@@ -72,3 +72,5 @@ Main is now the accepted Phase 1 release (`1648d2cf63daaeaf8214d4d1cbea6a028e196
 ### Live review: interruption and fixed chat shell
 
 Owner reported manual-interrupt-only behavior. This revision starts hands-free setup automatically per explicit call, verifies echo cancellation, reuses a local audio context, arms before playback with readiness timeout, and shows input/threshold/status/fallback. Lower-energy ~80 ms sustained local VAD is faster but not a guarantee of lossless acoustic interruption. Existing navigation/branding unchanged; the fixed chat shell keeps composer and compact active-call controls in view while only the conversation scrolls. 62 tests, TypeScript/build and mocked UI pass. Hardware retest required. Pull this review branch and restart Vite; no dependency changes.
+
+Phase 2 defaults refinement: automatic Groq when configured, first-use cloud consent, explicit provider selection retained locally per account; female English voice preference includes documented Microsoft voice names and remains user-selectable. Keep provider keys in .env.local/Worker secrets.

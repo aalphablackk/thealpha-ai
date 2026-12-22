@@ -31,6 +31,7 @@ import {
   retainCallTurn,
 } from "./callConversation";
 import { preferredVoice } from "./voicePreference";
+import { resolveProvider } from "./providerPreference";
 import { createInterruptionSession } from "./voiceActivity";
 import { recentTurns, type ChatTurn } from "./chatHistory";
 import { useConfirmation } from "./useConfirmation";
@@ -109,7 +110,22 @@ export default function Assistant({
   const [providerStatus, setProviderStatus] = useState(
     "Checking configured providers…",
   );
-  const [provider, setProvider] = useState("");
+  const [providerChoice, setProviderChoice] = useState(() => localStorage.getItem("provider." + uid) ?? "auto");
+  const provider = resolveProvider(providerChoice, providers);
+  const consented = useRef("");
+  function selectProvider(choice: string) {
+    setProviderChoice(choice);
+    localStorage.setItem("provider." + uid, choice);
+  }
+  async function approveProvider(id:string, trigger?: HTMLElement) {
+    const selected = providers.find(p => p.id === id);
+    return confirmation.ask({
+      title: "Connect " + (selected?.name ?? "cloud provider") + "?",
+      description: "Your question and up to six recent conversation turns (including private voice-call context during an active call) will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. No other provider is used without confirmation.",
+      confirmLabel: "Connect provider",
+      focusFallback: settingsButton.current,
+    }, trigger);
+  }
   const [cloud, setCloud] = useState<AbortController | null>(null);
   const [partial, setPartial] = useState<{ q: string; a: string } | null>(null);
   const [call, setCall] = useState(false);
@@ -255,10 +271,10 @@ export default function Assistant({
       const next = await getProviders(backend);
       if (!mounted.current) return;
       setProviders(next);
-      setProvider((old) => (next.some((p) => p.id === old) ? old : ""));
+      consented.current = "";
       setProviderStatus(
         next.length
-          ? "Choose a provider to enable cloud replies."
+          ? "Groq is the automatic default when configured. Confirm cloud use on the first question."
           : "No cloud provider configured. Local models and commands still work.",
       );
     } catch (e) {
@@ -514,7 +530,8 @@ export default function Assistant({
       }
       llm.current = e;
       setEngine(e);
-      setProvider("");
+      consented.current = "";
+      selectProvider("");
       show(false);
       tip("On-device AI is ready.");
     } catch (err) {
@@ -621,6 +638,13 @@ export default function Assistant({
       } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
         a = summary(items, area, today);
       else if (provider) {
+        if (consented.current !== provider) {
+          if (!await approveProvider(provider) || !mounted.current || (beganInCall && !callLife.isActive())) {
+            tip("Cloud request not sent.");
+            return;
+          }
+          consented.current = provider;
+        }
         const request = new AbortController();
         modelRequest.current = request;
         setCloud(request);
@@ -771,7 +795,7 @@ export default function Assistant({
       llm.current?.close();
       llm.current = null;
       setEngine(null);
-      setProvider("");
+      selectProvider("");
       expand(false);
       tip("Conversation history cleared and model unloaded.");
     } catch (err) {
@@ -1328,33 +1352,21 @@ export default function Assistant({
             <select
               aria-label="Cloud provider"
               disabled={busy}
-              value={provider}
+              value={providerChoice === "auto" || providers.some(p => p.id === providerChoice) ? providerChoice : ""}
               onChange={async (e) => {
                 const trigger = e.currentTarget;
                 const next = trigger.value;
-                const selected = providers.find((p) => p.id === next);
-                if (next) {
-                  const accepted = await confirmation.ask(
-                    {
-                      title: selected
-                        ? "Connect " + selected.name + "?"
-                        : "Connect cloud provider?",
-                      description:
-                        "Your question and up to six recent conversation turns (including private voice-call context during an active call) will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. Alpha never switches providers automatically.",
-                      confirmLabel: "Connect provider",
-                      focusFallback: settingsButton.current,
-                    },
-                    trigger,
-                  );
-                  if (!accepted || !mounted.current || inFlight.current) return;
-                }
+                if (next && next !== "auto") {
+                  if (!await approveProvider(next, trigger) || !mounted.current || inFlight.current) return;
+                  consented.current = next;
+                } else consented.current = "";
                 if (next && engine) {
                   engine.close();
                   setEngine(null);
                   llm.current = null;
                 }
-                setProvider(next);
-                if (next) {
+                selectProvider(next);
+                if (next && next !== "auto") {
                   show(false);
                   tip(
                     "Cloud provider selected. Send your question when ready.",
@@ -1362,6 +1374,7 @@ export default function Assistant({
                 }
               }}
             >
+              <option value="auto">Automatic (Groq when configured)</option>
               <option value="">None (local only)</option>
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1380,9 +1393,9 @@ export default function Assistant({
             Check providers again
           </button>
           <small>
-            API keys and model IDs are configured in the local server or Worker,
-            never in this chat. The app limits requests; provider free limits
-            and billing settings still apply.
+            API keys and model IDs stay in .env.local or Worker secrets,
+            never in chat or browser storage. The app limits requests; provider
+            free limits and billing settings still apply.
           </small>
           <h3>Speaking voice</h3>
           <label>
@@ -1399,7 +1412,7 @@ export default function Assistant({
               }}
             >
               <option value="">
-                Automatic (prefer explicitly labelled female voice)
+                Automatic (prefer documented female English voice)
               </option>
               {voices.map((v) => (
                 <option key={v.voiceURI} value={v.voiceURI}>
@@ -1411,7 +1424,7 @@ export default function Assistant({
           <small>
             Current:{" "}
             {preferredVoice(voices, voiceURI)?.name || "Browser default"}.
-            Browser voices have no standardized gender metadata; choose and
+            Browser voice availability varies by device; if no known female option is installed, choose and
             preview what you prefer.
           </small>
           <button

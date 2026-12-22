@@ -83,3 +83,8 @@ Remaining before Phase 2 full acceptance:
 - [ ] Review production Firebase/Worker settings, authenticated live owner/non-owner behavior, D1 quota, data handling and rollback only if deploying later.
 
 Do not mark Phase 2 fully accepted until owner validates actual behavior. Existing Phase 1 release remains stable on main.
+
+### Default model and speaking voice
+Automatic model selection recommends configured Groq, not an unconfigured model or a different cloud provider. The first open-ended request asks for consent before sending conversation context; a manual selection also asks for consent. Provider preference is saved locally per account, but consent is session-only and is reset when provider configuration is refreshed. Select None (local only) or an explicit alternative in Settings; choose Automatic to restore the default. API keys still belong in private `.env.local` or hosted Worker secrets; no key input or storage in the browser.
+
+Automatic speaking voice prefers known English female voices (including Microsoft Hazel, Susan, Zira, and exact available natural English voices Sonia, Jenny and Aria), or explicitly female-labelled browser voices. A saved explicit URI still wins; choose Automatic and Preview voice to reset. Unknown voice names are not gender-guessed. Physical voice availability varies by browser/OS. Microsoft's documented voice lists: https://support.microsoft.com/en-gb/accessibility/windows/narrator/appendix-a-supported-languages-and-voices and https://support.microsoft.com/en-us/education/learning-accelerators/download-languages-and-voices-for-immersive-reader-read-mode-and-read-aloud .
