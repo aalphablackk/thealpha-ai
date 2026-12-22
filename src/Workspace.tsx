@@ -126,6 +126,11 @@ export default function Workspace({
   const modal = useRef<HTMLDialogElement>(null),
     today = dateKey(now);
   const selected = area === 0 || area === 5 ? day : today;
+  const previousToday = useRef(today);
+  useEffect(() => {
+    if (day === previousToday.current && day !== today) go(today);
+    previousToday.current = today;
+  }, [today, day]);
   const name = user?.displayName || user?.email?.split("@")[0] || "Explorer";
   useEffect(() => {
     const t = setInterval(() => tick(new Date()), 30000);
@@ -167,7 +172,8 @@ export default function Workspace({
   const dayItems = ordered(items.filter((i) => i.area === 0 && i.date === day));
   const days = week(day),
     bars = activity(items, day),
-    progress = dayItems.filter(done).length;
+    progress = dayItems.filter(done).length,
+    weeklyTotal = bars.reduce((s, b) => s + b.count, 0);
   const stat =
     area === 0
       ? dayItems
@@ -204,6 +210,8 @@ export default function Workspace({
       };
     });
     if (backend && user) {
+      if (!navigator.onLine)
+        throw Error("Reconnect before saving. Your draft is still open.");
       const batch = writeBatch(backend.db);
       for (const v of saved)
         batch.set(doc(backend.db, "users", user.uid, "items", v.id), v);
@@ -218,6 +226,8 @@ export default function Workspace({
     }
   }
   async function remove(i: Item) {
+    if (backend && user && !navigator.onLine)
+      throw Error("Reconnect before deleting a record.");
     if (backend && user)
       await deleteDoc(doc(backend.db, "users", user.uid, "items", i.id));
     else {
@@ -277,7 +287,7 @@ export default function Workspace({
       )}
       <aside className={"sidebar " + (menu ? "open" : "")}>
         <div className="brand">
-          <img src="/alpha.svg" />
+          <img src="/alpha.svg" alt="" />
           The Alpha Ai
           <button
             className="mobile"
@@ -409,7 +419,12 @@ export default function Workspace({
                 <div className="row">
                   <h2>Quick create</h2>
                   <span>
-                    {stat.length} {area === 5 ? "this week" : "records"}
+                    {stat.length}{" "}
+                    {area === 5
+                      ? "this week"
+                      : stat.length === 1
+                        ? "record"
+                        : "records"}
                   </span>
                 </div>
                 <div className="quick">
@@ -509,7 +524,7 @@ export default function Workspace({
                 ) : (
                   <>
                     <p>
-                      {bars.reduce((s, b) => s + b.count, 0)} daily items
+                      {weeklyTotal} daily {weeklyTotal === 1 ? "item" : "items"}
                       completed this week
                     </p>
                     <div className="bars">

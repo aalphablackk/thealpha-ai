@@ -3,7 +3,7 @@ export function repoPath(input: string) {
   const match = input
     .trim()
     .match(/^(?:https:\/\/github\.com\/)?([\w-]+)\/([\w.-]+)\/?$/i);
-  if (!match || /^\.+$/.test(match[2]))
+  if (!match || /^\.*$/.test(match[2].replace(/\.git$/, "")))
     throw Error("Enter owner/repository or a public GitHub repository URL.");
   return match[1] + "/" + match[2].replace(/\.git$/, "");
 }

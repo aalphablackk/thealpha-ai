@@ -85,6 +85,8 @@ function App() {
     }
   }
   if (loading) return <div className="splash">Opening The Alpha Ai…</div>;
+  if (user && busy)
+    return <div className="splash">Preparing your workspace…</div>;
   if (user || demo)
     return (
       <Workspace
@@ -103,7 +105,7 @@ function App() {
     <main className="login">
       <section className="intro">
         <div className="brand">
-          <img src="/alpha.svg" />
+          <img src="/alpha.svg" alt="" />
           The Alpha Ai
         </div>
         <div className="art">
@@ -119,11 +121,13 @@ function App() {
         <form onSubmit={submit} key={mode}>
           <div className="eyebrow">Your workspace</div>
           <h1>
-            {signup
-              ? "Create your account"
-              : reset
-                ? "Reset your password"
-                : "Welcome back"}
+            {!backend
+              ? "Explore The Alpha Ai"
+              : signup
+                ? "Create your account"
+                : reset
+                  ? "Reset your password"
+                  : "Welcome back"}
           </h1>
           {backend ? (
             <>
@@ -197,12 +201,12 @@ function App() {
             </>
           ) : (
             <p>
-              Firebase is unavailable. Check the hosting setup or try the local
-              demo.
+              Try all six workspaces in this browser. Sign-in and cross-device
+              sync require a Firebase connection.
             </p>
           )}
           <button
-            className="secondary full"
+            className={backend ? "secondary full" : "primary full"}
             type="button"
             onClick={() => preview(true)}
           >

@@ -58,7 +58,7 @@ export default function Assistant({
     [mic, listen] = useState(false),
     [sound, mute] = useState(false),
     [talk, speaking] = useState(false);
-  const [engine, useEngine] = useState<Engine | null>(null),
+  const [engine, setEngine] = useState<Engine | null>(null),
     [settings, show] = useState(false),
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
@@ -120,7 +120,7 @@ export default function Assistant({
         return;
       }
       llm.current = e;
-      useEngine(e);
+      setEngine(e);
       show(false);
       tip("On-device AI is ready.");
     } catch (err) {
@@ -198,6 +198,7 @@ export default function Assistant({
       compose("");
       expand(false);
       if (sound && mounted.current) say(a);
+      show(false);
     } catch (e) {
       tip((e as Error).message);
     } finally {
@@ -303,7 +304,7 @@ export default function Assistant({
               disabled={busy}
               onClick={() => {
                 engine.close();
-                useEngine(null);
+                setEngine(null);
                 llm.current = null;
                 tip("");
               }}
@@ -382,6 +383,10 @@ export default function Assistant({
                 className="link"
                 onClick={() => {
                   record([]);
+                  llm.current?.close();
+                  llm.current = null;
+                  setEngine(null);
+                  tip("Chat cleared and model unloaded.");
                   expand(false);
                 }}
               >

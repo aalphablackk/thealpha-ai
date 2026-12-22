@@ -3,7 +3,9 @@ import { getAuth, connectAuthEmulator } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 export async function connect() {
   const emulated =
-    import.meta.env.DEV && import.meta.env.VITE_EMULATORS === "true";
+    import.meta.env.DEV &&
+    (import.meta.env.MODE === "emulators" ||
+      import.meta.env.VITE_EMULATORS === "true");
   const config = emulated
     ? {
         apiKey: "demo-alpha-key",

@@ -110,7 +110,12 @@ export const blank = (
 export const safeLink = (s: string) => {
   try {
     const u = new URL(s);
-    return u.protocol === "https:" && !u.username && !u.password;
+    return (
+      s.startsWith("https://") &&
+      u.protocol === "https:" &&
+      !u.username &&
+      !u.password
+    );
   } catch {
     return false;
   }
@@ -130,6 +135,11 @@ export function validate(i: Item) {
     return "Choose a valid date.";
   if (i.link && !safeLink(i.link))
     return "Use an HTTPS link without credentials.";
+  if (!priority.includes(i.priority)) return "Choose a priority.";
+  if (
+    [i.start, i.finish].some((t) => t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t))
+  )
+    return "Use a valid 24-hour time.";
   if (i.kind === "Time block" && (!i.start || !i.finish))
     return "Set a start and end time.";
   if ((i.start || i.finish) && (!i.start || !i.finish || i.start >= i.finish))
@@ -189,7 +199,7 @@ export function summary(items: Item[], area: number, today: string) {
     label +
     " · " +
     list.length +
-    " records\n" +
+    (list.length === 1 ? " record\n" : " records\n") +
     list
       .slice(0, 20)
       .map((i) =>

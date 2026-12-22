@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef } from "react";
 export default function Core({ active }: { active: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
