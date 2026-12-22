@@ -43,4 +43,4 @@ Open the localhost URL the terminal prints. Choose Explore local demo. The Chat 
 
 ## Next step
 
-Owner reviews this phase locally, finishes the real desktop/mobile and account checks, and requests changes or approves the PR. Then create a separate Phase 2 branch for authenticated provider adapters + real conversational voice. Keep the existing project Firebase target and exact policy limits separate from implementation code.
+Owner reviews this phase locally, finishes the real desktop/mobile and account checks, and requests changes or approves the PR. Then create a separate Phase 2 branch for authenticated provider adapters + real conversational voice, including an explicit in-app call control followed by an optional, opt-in “Hi, TheAlpha” wake phrase. No passive microphone by default; test privacy, mute, cancellation and browser background limitations. Keep the existing project Firebase target and exact policy limits separate from implementation code.

@@ -9,7 +9,7 @@ Current working branch: `feature/phase-1-chat-first`, based on the career-and-vo
 - Chat is the default view after authentication or demo entry. Workspaces are collapsed until deliberately opened; returning to chat keeps the mounted assistant. Existing commands and browser speech are preserved.
 - Demo conversation history is independent from the signed-in history. Firestore authorizes create/read/delete only for the matching owner; individual turn documents cannot be overwritten. Apply the new Firestore rules with any future deployment.
 - Owner local feedback: keep the animated core visible over long scrolling chat; hide only the scrollbar; continuous timer alarm with Stop alarm acknowledgement; auto-submit finalized speech after pause, with cancellation. Real device audio/microphone/visual acceptance still required.
-- Provider-neutral API setup and true conversational voice are Phase 2, not implemented here. Long-term selected memory, extensible tools, browser companion and automation are later phases.
+- Provider-neutral API setup and true conversational voice (call control, then optional opt-in “Hi, TheAlpha” wake phrase) are Phase 2, not implemented here. Long-term selected memory, extensible tools, browser companion and automation are later phases.
 - Confirm local review, visual layout and authentication isolation before approving this implementation. Follow existing branch-first workflow.
 
 ## Previous baseline state

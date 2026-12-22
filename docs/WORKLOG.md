@@ -43,3 +43,5 @@
 ### Timer follow-up from owner testing
 - Owner confirmed the first timer sounded on their device, but wanted an alarm requiring acknowledgement. Replaced short chime with a continuous alternating Web Audio tone; Stop alarm (button or local command) silences it immediately. Prevent a new timer while an expired alarm is awaiting acknowledgement. Visual alert remains when sound is blocked; closing or signing out stops the sound.
 - Updated simulated audio regression to verify repeat start is idempotent, both audio nodes stop and disconnect, and another alarm can ring; added local command acknowledgement test. 32 unit tests and production build pass. Actual sustained playback remains for local device review.
+
+- Owner requested a hands-free “Hi, TheAlpha” wake phrase and call mode. Added Phase 2 acceptance criteria: call first, optional local wake detection with deliberate enable/disable, microphone visibility, no default background listening, no pre-trigger audio uploads, and no implied action approval. Documentation only; no new voice implementation or merge.
