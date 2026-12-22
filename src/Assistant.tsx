@@ -25,6 +25,7 @@ import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
 import { createVoiceTurn } from "./voiceTurn";
 import { createCallLifecycle } from "./callLifecycle";
+import { useConfirmation } from "./useConfirmation";
 import { speechChunks } from "./speechChunks";
 import { startWakeListener, type RecognitionConstructor } from "./wakeWord";
 import { askProvider, getProviders, modelHistory, type ProviderOption } from "./modelClient";
@@ -69,6 +70,8 @@ export default function Assistant({
   careerReply: (intent: Intent) => Promise<string>;
   newItem: (i: Item) => void;
 }) {
+  const confirmation = useConfirmation();
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const [busy, wait] = useState(false),
     [mic, listen] = useState(false),
     [mode, setMode] = useState<Mode>(() => {
@@ -390,9 +393,19 @@ export default function Assistant({
   }
   const askLatest = useRef(ask);
   askLatest.current = ask;
-  async function clearChat() {
-    if (busy || !window.confirm("Clear all saved conversation history?")) return;
-    endCall();
+  async function clearChat(trigger?: HTMLElement) {
+    if (busy || inFlight.current) return;
+    // Do not let a pending voice response submit underneath a confirmation.
+    if (callLife.isActive() || wakeRequest.current || voiceTurn.current || talk) endCall();
+    const accepted = await confirmation.ask({
+      title: "Clear conversation history?",
+      description: "Your saved conversation turns will be deleted and the loaded AI model disconnected. Any notes or workspace records you saved separately will remain.",
+      confirmLabel: "Clear history",
+      destructive: true,
+      focusFallback: settingsButton.current,
+    }, trigger);
+    if (!accepted || !mounted.current || inFlight.current) return;
+
     wait(true);
     try {
       await clear();
@@ -546,11 +559,12 @@ export default function Assistant({
             title={chatHome ? "Clear conversation" : "Conversation history"}
             aria-label={chatHome ? "Clear conversation" : "Conversation history"}
             disabled={busy}
-            onClick={() => chatHome ? void clearChat() : expand(!history)}
+            onClick={e => chatHome ? void clearChat(e.currentTarget) : expand(!history)}
           >
             {chatHome ? <Trash2 /> : <History />}
           </button>
           <button
+            ref={settingsButton}
             title="AI model settings"
             aria-label="AI model settings"
             onClick={() => { if (call || wake) endCall(); show(!settings); }}
@@ -614,9 +628,19 @@ export default function Assistant({
         <section className="setup">
           <h3>Choose an AI model</h3>
           <label>Cloud provider
-            <select aria-label="Cloud provider" disabled={busy} value={provider} onChange={e=>{
-              const next=e.target.value;
-              if (next && !window.confirm("Send your question and up to six recent conversation turns to this AI provider? Provider privacy and billing terms apply. Alpha never automatically switches providers.")) return;
+            <select aria-label="Cloud provider" disabled={busy} value={provider} onChange={async e=>{
+              const trigger=e.currentTarget;
+              const next=trigger.value;
+              const selected=providers.find(p=>p.id===next);
+              if (next) {
+                const accepted=await confirmation.ask({
+                  title: selected ? "Connect "+selected.name+"?" : "Connect cloud provider?",
+                  description: "Your question and up to six recent conversation turns will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. Alpha never switches providers automatically.",
+                  confirmLabel: "Connect provider",
+                  focusFallback: settingsButton.current,
+                }, trigger);
+                if (!accepted || !mounted.current || inFlight.current) return;
+              }
               if (next && engine) { engine.close(); setEngine(null); llm.current=null; }
               setProvider(next);
               if (next) { show(false); tip("Cloud provider selected. Send your question when ready."); }
@@ -730,7 +754,7 @@ export default function Assistant({
               <button
                 className="link"
                 disabled={busy}
-                onClick={() => void clearChat()}
+                onClick={e => void clearChat(e.currentTarget)}
               >
                 Clear conversation history
               </button>
@@ -819,6 +843,7 @@ export default function Assistant({
           Draft prompt
         </button>
       </div>
+      {confirmation.dialog}
     </aside>
   );
 }

@@ -43,7 +43,7 @@ export function command(
   if (/^(help|commands|what can you do|show commands)$/.test(q))
     return {
       answer:
-        "Try “find jobs”, “show my matches”, “daily briefing”, “add task review my project”, “show tasks”, “complete task 1” or “set a timer for 10 minutes”. Try “add topic calculus” or “summarise this section”. Enable on-device AI for open-ended questions.",
+        "I can manage tasks, timers, notes and career searches in this workspace. Try “find jobs”, “show my matches”, “daily briefing”, “add task review my project”, “show tasks”, “complete task 1”, “set a timer for 10 minutes”, “add topic calculus” or “summarise this section”. I can also explain, brainstorm and answer general questions with your selected cloud or on-device AI model. Choose or change a configured provider in AI model settings. Start voice call to talk back and forth, with mute, interrupt and end-call controls. I cannot independently operate external websites or perform external actions yet.",
     };
   if (
     /^(?:(?:give me |show me |read )?(?:my |a |the )?(?:daily |morning |today.s )?(?:briefing|overview)|brief me|plan my day)$/.test(

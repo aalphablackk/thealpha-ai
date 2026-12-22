@@ -130,7 +130,8 @@ export default function Workspace({
     [repo, path] = useState(""),
     [loading, wait] = useState(false);
   const [now, tick] = useState(() => new Date()),
-    [run, confirm] = useState<Item | null>(null);
+    [run, setRun] = useState<Item | null>(null);
+  const [modalNotice, setModalNotice] = useState<{text:string;error:boolean}|null>(null);
   const modal = useRef<HTMLDialogElement>(null),
     today = dateKey(now);
   const selected = area === 0 || area === 5 ? day : today;
@@ -208,8 +209,10 @@ export default function Workspace({
     }
   }, [msg]);
   useEffect(() => {
-    if (run || account) modal.current?.showModal();
-    else modal.current?.close();
+    setModalNotice(null);
+    if (run || account) {
+      if (!modal.current?.open) modal.current?.showModal();
+    } else if (modal.current?.open) modal.current.close();
   }, [run, account]);
   const dayItems = ordered(items.filter((i) => i.area === 0 && i.date === day));
   const days = week(day),
@@ -760,7 +763,7 @@ export default function Workspace({
                         </a>
                       )}
                       {v.kind === "Task workflow" && (
-                        <button onClick={() => confirm(v)}>
+                        <button onClick={() => setRun(v)}>
                           <Play />
                           Run workflow
                         </button>
@@ -869,17 +872,21 @@ export default function Workspace({
       )}
       <dialog
         ref={modal}
-        onCancel={() => {
-          confirm(null);
+        aria-labelledby="workspace-dialog-title"
+        onCancel={event => {
+          event.preventDefault();
+          if (loading) return;
+          setRun(null);
           profile(false);
         }}
       >
         <div className="row">
-          <h2>{run ? "Create today’s tasks" : "Workspace settings"}</h2>
+          <h2 id="workspace-dialog-title">{run ? "Create today’s tasks" : "Workspace settings"}</h2>
           <button
             aria-label="Close"
+            disabled={loading}
             onClick={() => {
-              confirm(null);
+              setRun(null);
               profile(false);
             }}
           >
@@ -893,24 +900,29 @@ export default function Workspace({
               another set.
             </p>
             <pre>{run.notes}</pre>
+            <div className="confirmation-actions">
+            <button type="button" className="secondary" disabled={loading} onClick={()=>setRun(null)}>Cancel</button>
             <button
               disabled={loading}
               className="primary"
               onClick={async () => {
                 wait(true);
+                setModalNotice(null);
                 try {
                   await write(workflow(run, today));
-                  confirm(null);
+                  setRun(null);
                   navigate(0);
+                  notice("Tasks created.");
                 } catch (e) {
-                  alert((e as Error).message);
+                  setModalNotice({text:(e as Error).message,error:true});
                 } finally {
                   wait(false);
                 }
               }}
             >
-              Create tasks
+              {loading ? "Creating…" : "Create tasks"}
             </button>
+            </div>
           </>
         ) : (
           account && (
@@ -921,12 +933,17 @@ export default function Workspace({
               {user && !user.emailVerified && (
                 <button
                   className="secondary"
+                  disabled={loading}
                   onClick={async () => {
+                    wait(true);
+                    setModalNotice(null);
                     try {
                       await sendEmailVerification(user);
-                      alert("Check your inbox.");
+                      setModalNotice({text:"Verification email sent. Check your inbox.",error:false});
                     } catch {
-                      alert("Could not send verification. Try again later.");
+                      setModalNotice({text:"Could not send verification. Try again later.",error:true});
+                    } finally {
+                      wait(false);
                     }
                   }}
                 >
@@ -953,6 +970,7 @@ export default function Workspace({
             </>
           )
         )}
+        {modalNotice && <p className={modalNotice.error ? "error" : "hint"} role={modalNotice.error ? "alert" : "status"}>{modalNotice.text}</p>}
       </dialog>
       {msg && (
         <div role="status" className="toast">

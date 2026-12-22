@@ -1098,3 +1098,22 @@ pre {
 .streaming-reply { opacity:.85; }
 .setup h3 { margin:14px 0 8px; }
 .setup > small { margin:8px 0; }
+
+.confirmation-dialog {
+  max-width: 440px;
+  padding: clamp(18px, 4vw, 26px);
+}
+.confirmation-dialog p { margin-top: 10px; }
+.confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+.confirmation-actions button { min-height: 42px; padding-inline: 15px; }
+.confirmation-danger { background: #552b37; border: 1px solid #b95a68; }
+.confirmation-danger:hover { background: #6e3743; color: #fff1f2; }
+@media (max-width: 380px) {
+  .confirmation-actions button { flex: 1; }
+}
