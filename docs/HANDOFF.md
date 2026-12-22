@@ -2,7 +2,16 @@
 
 **Updated 22 December 2026** · Branch `feature/career-digests-and-voice` · Tested implementation [31733ce](https://github.com/aalphablackk/thealpha-ai/commit/31733ce0a38f91afe8f963640393719709f5e135)
 
-## Current state
+## Phase 1 chat-first review (22 December 2026)
+
+Current working branch: `feature/phase-1-chat-first`, based on the career-and-voice branch plus the approved roadmap merge `00dc658dc98950a4921fc9bda1fee456ecdab806`. This change does not deploy or merge the career branch into main. See [phase acceptance and local steps](PHASE-1-CHAT-FIRST.md).
+
+- Chat is the default view after authentication or demo entry. Workspaces are collapsed until deliberately opened; returning to chat keeps the mounted assistant. Existing commands and browser speech are preserved.
+- Demo conversation history is independent from the signed-in history. Firestore authorizes create/read/delete only for the matching owner; individual turn documents cannot be overwritten. Apply the new Firestore rules with any future deployment.
+- Provider-neutral API setup and true conversational voice are Phase 2, not implemented here. Long-term selected memory, extensible tools, browser companion and automation are later phases.
+- Confirm local review, visual layout and authentication isolation before approving this implementation. Follow existing branch-first workflow.
+
+## Previous baseline state
 
 The Alpha Ai is a Firebase-ready application with six workspaces, a browser assistant and an independent account flow. Source and tests are in the public repository. The owner intends to deploy to a dedicated Firebase Spark project. No production Firebase deployment or project ID is recorded. The previous private ChatGPT-hosted prototype is separate. Its settings and data do not migrate into this app.
 

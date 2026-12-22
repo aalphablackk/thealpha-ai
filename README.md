@@ -1,8 +1,8 @@
 # The Alpha Ai
 
-A personal workspace for learning, projects, applications and daily work. Use email and password on Firebase, or try the browser demo without an account. Your own Firebase deployment runs independently of ChatGPT.
+A chat-first personal assistant for learning, projects, applications and daily work. Start a conversation, then reveal the workspaces when you need them. Use email and password on Firebase, or try the browser demo without an account. Your own Firebase deployment runs independently of ChatGPT.
 
-[Personalised job search and voice](docs/CAREER.md) · [Deploy on Firebase Spark](docs/FIREBASE.md) · [Learn the code](docs/STUDY.md) · [Continue development](docs/HANDOFF.md) · [Test evidence](docs/TESTING.md)
+[Assistant roadmap](docs/CHAT-FIRST-ASSISTANT.md) · [Phase 1 review](docs/PHASE-1-CHAT-FIRST.md) · [Personalised job search and voice](docs/CAREER.md) · [Deploy on Firebase Spark](docs/FIREBASE.md) · [Learn the code](docs/STUDY.md) · [Continue development](docs/HANDOFF.md) · [Test evidence](docs/TESTING.md)
 
 ## See it locally
 
@@ -15,7 +15,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL Vite prints. Choose **Explore local demo**. In the assistant, send **add topic TypeScript generics**, then open Learning Hub. Choose **Plan task**, enter a time and save. Mark the task complete and check the Performance Tracker.
+Open the URL Vite prints. Choose **Explore local demo**. In the opening chat, send **add topic TypeScript generics**, then expand Workspaces and open Learning Hub. Choose **Plan task**, enter a time and save. Mark the task complete and check the Performance Tracker.
 
 Local demo data stays in this browser and does not transfer automatically to an account. For real accounts follow [Firebase setup](docs/FIREBASE.md). For local test accounts use [the emulator instructions](docs/TESTING.md).
 
@@ -41,7 +41,7 @@ Set your preferences in Career Hub. Ask **“Find jobs for me”**, then **“Wh
 - **Built-in commands** work without any model. Try `daily briefing`, `show tasks`, `complete task 1`, `add bug Fix navigation`, `add job application Graduate engineer`, `summarise this section`, `set a timer for 10 minutes` and `cancel timer`. Check the latest numbers with `show tasks` before completing a task. Commands use today's date even when the calendar displays another date.
 - **Open-ended assistance** is optional. Click the sliders on Alpha assistant or the Local commands label. Choose browser AI on supported devices or load Qwen 2.5 1.5B via WebGPU. Downloads can exceed 1 GB. Review data usage before enabling. Ask Alpha and Draft prompt prepare editable text. Check it before sending.
 - **Voice** uses your browser's microphone recognition and speech synthesis. The microphone fills a draft. Press Send to submit. Match input speaks replies to unedited voice drafts and keeps typed replies in text. Choose Always speak, Text only or Read aloud at any time. Availability varies by browser. Some speech services use an internet connection.
-- **History** stays in this session. Use Save as note for anything you want to keep. Keep the tab open for the timer.
+- **History** displays the newest 30 saved turns. Local demo saves on this device; signed-in history uses owner-scoped Firestore documents. A failed sync leaves the reply visible with a status instead of repeating an action. Clear conversation requires confirmation. Use Save as note to keep a selected response separately. Keep the tab open for the timer.
 
 ## Cost and boundaries
 

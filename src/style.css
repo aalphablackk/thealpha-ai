@@ -1004,3 +1004,72 @@ pre {
   font-size: 14px;
   padding: 6px 10px;
 }
+
+/* Phase 1: chat opens first; workspaces remain a deliberate secondary mode. */
+.chat-navigation { margin-top: 36px; }
+.chat-navigation button[aria-expanded="true"] { color: var(--muted); }
+.chat-navigation .disclosure-open { transform: rotate(180deg); }
+.chat-navigation button:not(:first-child):not(:nth-child(2)) { padding-left: 24px; font-size: 13px; }
+.chat-home {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #0b1421;
+}
+.chat-home header { flex: none; }
+.chat-home .chat-layout {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  flex: 1;
+  padding: 24px 0 12px;
+  width: 100%;
+  max-width: none;
+}
+.conversation {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  width: min(100%, 820px);
+  min-height: min(760px, calc(100dvh - 128px));
+  border: 0;
+  padding: 16px 24px;
+  background: none;
+}
+.conversation .row { min-height: 38px; text-align: left; }
+.conversation .row strong { font-size: 20px; letter-spacing: -.025em; }
+.conversation .history-status { margin: 0 0 4px; text-align: left; font-size: 12px; }
+.conversation .replyMode {
+  display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
+  margin: 0; gap: 8px; font-size: 12px;
+}
+.conversation .replyMode select { width: auto; padding: 6px 9px; font-size: 12px; }
+.conversation .orb { width: min(180px, 28vw); margin: auto auto 0; opacity: .92; }
+.conversation .state { align-self: center; }
+.conversation h2 { font-size: clamp(25px, 4vw, 38px); margin: 12px 0 5px; }
+.conversation .answers { flex: 1; max-height: 58dvh; min-height: 160px; max-width: 100%; padding: 10px 6px 14px; }
+.conversation .answers section { border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.conversation .answers .user-message {
+  display: block; margin: 16px 0 6px auto; padding: 13px 17px;
+  border-radius: 17px 17px 4px 17px; background: #1b3045; max-width: 84%;
+  font-size: 15px; font-weight: 500;
+}
+.conversation .answers .alpha-message {
+  width: 100%; flex-basis: 100%; max-width: 100%; color: var(--text);
+  font-size: 16px; line-height: 1.65; padding: 12px 0 4px; margin: 0; text-align: left;
+}
+.conversation .ask { margin-top: auto; position: sticky; bottom: 10px; }
+.conversation .ask textarea { font-size: 16px; }
+.conversation .quick { padding-bottom: 4px; }
+.conversation .quick button { background: transparent; border-color: var(--edge); }
+@media (max-width: 810px) {
+  .chat-home .chat-layout { padding: 12px 0 0; }
+  .conversation { min-height: calc(100dvh - 100px); padding: 8px 6px; }
+  .conversation .answers { max-height: 55dvh; }
+  .conversation .orb { width: 136px; margin-top: 30px; }
+  .conversation .ask { bottom: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
+}

@@ -8,6 +8,7 @@ import {
   Timer,
   X,
   History,
+  Trash2,
 } from "lucide-react";
 import {
   careerIntent,
@@ -16,6 +17,8 @@ import {
   type Intent,
 } from "./conversation";
 import Core from "./Core";
+import type { Backend } from "./firebase";
+import { useChatHistory } from "./useChatHistory";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
 import {
@@ -41,8 +44,9 @@ type Win = Window & {
   SpeechRecognition?: new () => Rec;
   webkitSpeechRecognition?: new () => Rec;
 };
-type Entry = { q: string; a: string };
 export default function Assistant({
+  backend,
+  chatHome,
   area,
   items,
   write,
@@ -52,6 +56,8 @@ export default function Assistant({
   careerReply,
   newItem,
 }: {
+  backend: Backend | null;
+  chatHome: boolean;
   area: number;
   items: Item[];
   write: (records: Item[]) => Promise<void>;
@@ -72,7 +78,9 @@ export default function Assistant({
     [settings, show] = useState(false),
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
-  const [messages, record] = useState<Entry[]>([]);
+  const { messages, status: historyStatus, append, clear } = useChatHistory(backend, uid);
+  const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (chatHome && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight; }, [messages.length, messages.at(-1)?.id, chatHome]);
   const [now, time] = useState(Date.now()),
     [end, setEnd] = useState(() =>
       Number(localStorage.getItem("timer." + uid) || 0),
@@ -225,7 +233,7 @@ export default function Assistant({
           .querySelector("#assistant")
           ?.scrollIntoView({ block: "start" });
       }
-      record((prev) => [...prev.slice(-29), { q, a }]);
+      await append(q, a);
       compose("");
       expand(false);
       spokenDraft.current = "";
@@ -233,6 +241,22 @@ export default function Assistant({
       show(false);
     } catch (e) {
       tip((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  async function clearChat() {
+    if (busy || !window.confirm("Clear all saved conversation history?")) return;
+    wait(true);
+    try {
+      await clear();
+      llm.current?.close();
+      llm.current = null;
+      setEngine(null);
+      expand(false);
+      tip("Conversation history cleared and model unloaded.");
+    } catch (err) {
+      tip((err as Error).message);
     } finally {
       wait(false);
     }
@@ -283,16 +307,17 @@ export default function Assistant({
   }
   const last = messages.at(-1);
   return (
-    <aside id="assistant" className="assistant card">
+    <aside id="assistant" className={"assistant card " + (chatHome ? "conversation" : "")}>
       <div className="row">
         <strong>Alpha assistant</strong>
         <div className="tools">
           <button
-            title="Session history"
-            aria-label="Session history"
-            onClick={() => expand(!history)}
+            title={chatHome ? "Clear conversation" : "Conversation history"}
+            aria-label={chatHome ? "Clear conversation" : "Conversation history"}
+            disabled={busy}
+            onClick={() => chatHome ? void clearChat() : expand(!history)}
           >
-            <History />
+            {chatHome ? <Trash2 /> : <History />}
           </button>
           <button
             title="On-device AI"
@@ -303,6 +328,7 @@ export default function Assistant({
           </button>
         </div>
       </div>
+      {chatHome && <small className="history-status" role="status">{historyStatus}</small>}
       <label className="replyMode">
         Replies
         <select
@@ -320,7 +346,7 @@ export default function Assistant({
           <option value="voice">Always speak</option>
         </select>
       </label>
-      {!settings && (
+      {!settings && (!chatHome || !last) && (
         <button
           className={"orb " + (last ? "small" : "")}
           disabled={busy}
@@ -405,11 +431,11 @@ export default function Assistant({
       )}
       {!settings &&
         (last ? (
-          <div className="answers" aria-live="polite">
-            {(history ? messages.slice().reverse() : [last]).map((m, i) => (
-              <section key={i}>
-                <b>{m.q}</b>
-                <p>{m.a}</p>
+          <div className="answers" ref={transcript} aria-live="polite">
+            {(chatHome ? messages : history ? messages.slice().reverse() : [last]).map((m) => (
+              <section key={m.id}>
+                <b className="user-message">{m.q}</b>
+                <p className="alpha-message">{m.a}</p>
                 <button
                   className="link"
                   disabled={busy}
@@ -432,29 +458,21 @@ export default function Assistant({
                 </button>
               </section>
             ))}
-            {history && (
+            {history && !chatHome && (
               <button
                 className="link"
-                onClick={() => {
-                  record([]);
-                  llm.current?.close();
-                  llm.current = null;
-                  setEngine(null);
-                  tip("Chat cleared and model unloaded.");
-                  expand(false);
-                }}
+                disabled={busy}
+                onClick={() => void clearChat()}
               >
-                Clear session history
+                Clear conversation history
               </button>
             )}
           </div>
         ) : (
           <>
-            <h2>How can I help?</h2>
+            <h2>What are we working on today?</h2>
             <p>
-              Try “find jobs” or “add task check my inbox”. With Match input,
-              microphone messages get spoken replies and typed messages get
-              text.
+              Ask a question, plan your day or explore an idea. Use the microphone to dictate, or type below.
             </p>
           </>
         ))}
