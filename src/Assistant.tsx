@@ -79,6 +79,8 @@ export default function Assistant({
     [end, setEnd] = useState(() =>
       Number(localStorage.getItem("timer." + uid) || 0),
     );
+  const [alarm, setAlarm] = useState(false);
+  const [alarmSound, setAlarmSound] = useState(false);
   const spokenDraft = useRef("");
   const voiceTurn = useRef<ReturnType<typeof createVoiceTurn> | null>(null),
     timerAlert = useRef(createTimerAlert()),
@@ -93,6 +95,12 @@ export default function Assistant({
     voiceTurn.current = null;
     turn?.cancel();
     listen(false);
+  }
+  function dismissAlarm() {
+    timerAlert.current.stop();
+    setAlarm(false);
+    setAlarmSound(false);
+    tip("Timer alarm stopped.");
   }
   function say(answer: string) {
     stop();
@@ -135,14 +143,15 @@ export default function Assistant({
       if (Date.now() >= end && lastAlert.current !== end) {
         lastAlert.current = end;
         setEnd(0);
-        const sounded = timerAlert.current.play();
-        tip(sounded ? "Time’s up." : "Time’s up. Sound may be blocked by your browser.");
+        setAlarm(true);
+        setAlarmSound(timerAlert.current.play());
+        tip("");
       }
     }, 500);
     return () => clearInterval(tick);
   }, [end, uid]);
   useEffect(() => {
-    if (!end) return;
+    if (!end && !alarm) return;
     // Restored timers need a fresh gesture if the browser suspended audio.
     const prime = () => timerAlert.current.prime();
     window.addEventListener("pointerdown", prime);
@@ -151,7 +160,7 @@ export default function Assistant({
       window.removeEventListener("pointerdown", prime);
       window.removeEventListener("keydown", prime);
     };
-  }, [end]);
+  }, [end, alarm]);
   async function enable(native: boolean) {
     wait(true);
     tip("Preparing model…");
@@ -191,6 +200,8 @@ export default function Assistant({
         q,
         tasks.map((i) => ({ name: i.title, done: done(i) })),
         end,
+        new Date(),
+        alarm,
       );
       const add = q.match(
         /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
@@ -211,6 +222,7 @@ export default function Assistant({
         if (result.end !== undefined) {
           time(Date.now());
           setEnd(result.end);
+          if (result.end === 0 && alarm) dismissAlarm();
         }
         if (result.tasks) {
           const updates = result.tasks.flatMap((t, i) =>
@@ -435,6 +447,13 @@ export default function Assistant({
           {notice}
         </p>
       )}
+      {alarm && (
+        <div className="timer-alarm" role="alert">
+          <Timer />
+          <div><strong>Time’s up!</strong><small>{alarmSound ? "Alarm rings until you stop it." : "Sound is unavailable. Acknowledge the timer."}</small></div>
+          <button type="button" className="primary" onClick={dismissAlarm}>Stop alarm</button>
+        </div>
+      )}
       {end > 0 && (
         <div className="countdown">
           <Timer />
@@ -548,9 +567,9 @@ export default function Assistant({
         </button>
         <button
           disabled={busy}
-          onClick={() => ask(end ? "cancel timer" : "start a 25 minute timer")}
+          onClick={() => ask(alarm ? "stop alarm" : end ? "cancel timer" : "start a 25 minute timer")}
         >
-          {end ? "Cancel timer" : "Focus 25 min"}
+          {alarm ? "Stop alarm" : end ? "Cancel timer" : "Focus 25 min"}
         </button>
         <button
           disabled={busy}

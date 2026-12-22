@@ -656,6 +656,14 @@ header {
   justify-content: center;
   color: var(--blue);
 }
+.timer-alarm {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 12px; border: 1px solid #9c733c; border-radius: 12px;
+  background: #3b2a1a; padding: 12px; margin: 8px 0;
+  color: #ffdfad;
+}
+.timer-alarm small { display: block; margin-top: 3px; }
+.timer-alarm button { white-space: nowrap; }
 .ask {
   display: flex;
   align-items: center;

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createVoiceTurn } from "../src/voiceTurn.ts";
+import { command } from "../src/local.ts";
 import { createTimerAlert } from "../src/timerAlert.ts";
 
 function session(t, silenceMs = 15) {
@@ -57,22 +58,39 @@ test("timer audio falls back safely when browser audio is unavailable", () => {
   assert.equal(alert.play(), false);
   alert.close();
 });
-test("timer audio schedules three tones in a running audio context", () => {
+test("alarm runs until acknowledged, stops idempotently and can ring again", () => {
   const original = globalThis.AudioContext;
-  const tones = [];
+  const started = [], stopped = [], disconnected = [];
   globalThis.AudioContext = class {
     state = "running";
-    currentTime = 1;
     destination = {};
-    createOscillator() { return { frequency: {value:0}, connect(){}, disconnect(){}, start(at){tones.push([at,this.frequency.value]);}, stop(){} }; }
-    createGain() { return { gain:{setValueAtTime(){}, exponentialRampToValueAtTime(){}}, connect(){}, disconnect(){} }; }
+    createOscillator() {
+      return { frequency: {value:0}, connect(){}, disconnect(){disconnected.push(this);},
+        start(){started.push(this);}, stop(){stopped.push(this);} };
+    }
+    createGain() { return { gain:{value:0}, connect(){}, disconnect(){disconnected.push(this);} }; }
     async close() { this.state = "closed"; }
   };
   try {
     const alert = createTimerAlert();
     alert.prime();
     assert.equal(alert.play(), true);
-    assert.deepEqual(tones, [[1,660],[1.25,784],[1.5,660]]);
+    assert.equal(alert.play(), true);
+    assert.deepEqual(started.map(n => n.frequency.value), [720, 1.8]);
+    assert.equal(stopped.length, 0);
+    alert.stop();
+    alert.stop();
+    assert.equal(stopped.length, 2);
+    assert.equal(disconnected.length, 4);
+    assert.equal(alert.play(), true);
     alert.close();
+    assert.equal(stopped.length, 4);
   } finally { globalThis.AudioContext = original; }
+});
+test("an expired timer must be acknowledged before starting another", () => {
+  const now = new Date();
+  assert.equal(command("stop alarm", [], 0, now, true).answer, "Timer alarm stopped.");
+  assert.equal(command("stop timer", [], 0, now, true).end, 0);
+  assert.match(command("set 3 seconds", [], 0, now, true).answer, /previous timer alarm/);
+  assert.equal(command("set 3 seconds", [], 0, now, false).end, +now + 3000);
 });
