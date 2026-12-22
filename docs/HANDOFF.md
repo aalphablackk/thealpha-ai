@@ -62,3 +62,8 @@ Copy this block into the next worklog entry.
 - Mocked, skipped and live checks
 - Deployment state and rollback point
 - Remaining risks and next action
+
+
+## Phase 2 review branch — model gateway and voice calls
+
+Main is now the accepted Phase 1 release (`1648d2cf63daaeaf8214d4d1cbea6a028e196ff2`, PR #3). Phase 2 is separated on `feature/phase-2-conversation`. See [Phase 2 handoff](PHASE-2-CONVERSATION.md) for private key setup, provider selection, real-device acceptance checks and the no-deploy boundary. Do not merge until owner reviews. The call is half-duplex with automatic follow-ups and explicit interrupt; natural voice-over-voice interruption remains open.

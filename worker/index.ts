@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { configuredProviders, modelChat, type ModelEnv } from "./modelGateway.ts";
 import {
   fetchBoards,
   nextRun,
@@ -8,7 +9,7 @@ import {
   type Feed,
   type Schedule,
 } from "../src/career/search.ts";
-type Env = { FIREBASE_PROJECT_ID: string; APP_ORIGIN: string; DB: D1Database };
+type Env = ModelEnv & { FIREBASE_PROJECT_ID: string; APP_ORIGIN: string; DB: D1Database; MODEL_OWNER_UID?: string };
 type Row = {
   uid: string;
   profile: string;
@@ -129,7 +130,7 @@ export async function route(req: Request, env: Env, verify = identify) {
     return new Response("Forbidden", { status: 403 });
   const headers = {
     "Access-Control-Allow-Origin": env.APP_ORIGIN,
-    "Access-Control-Allow-Methods": "GET, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Cache-Control": "no-store",
     Vary: "Origin",
@@ -142,10 +143,26 @@ export async function route(req: Request, env: Env, verify = identify) {
   try {
     uid = await verify(req, env.FIREBASE_PROJECT_ID);
   } catch {
-    return json({ error: "Sign in again to sync your search." }, 401);
+    return json({ error: "Sign in again to use this service." }, 401);
   }
   const path = new URL(req.url).pathname;
   try {
+    if (path.startsWith("/model/")) {
+      // The owner's provider keys are never exposed to other Firebase users.
+      if (!env.MODEL_OWNER_UID || uid !== env.MODEL_OWNER_UID) return json({error:"Model access is not enabled for this account."},403);
+      if (path === "/model/providers" && req.method === "GET") return json(configuredProviders(env));
+      if (path === "/model/chat" && req.method === "POST") {
+        const response = await modelChat(req, env, async () => {
+          const day = new Date().toISOString().slice(0,10);
+          const row = await env.DB.prepare(
+            "INSERT INTO model_quota(uid,day,count) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<30 RETURNING count"
+          ).bind(uid,day).first();
+          return !!row;
+        });
+        return new Response(response.body,{status:response.status,headers:{...headers,"Content-Type":response.headers.get("Content-Type") || "application/json"}});
+      }
+      return json({error:"Unknown model route."},404);
+    }
     if (path === "/feed" && req.method === "GET")
       return json(await sharedFeed(env.DB, Date.now()));
     if (path !== "/me") return json({ error: "Unknown path." }, 404);
@@ -185,7 +202,7 @@ export async function route(req: Request, env: Env, verify = identify) {
       return json({ error: "Unsupported operation." }, 405);
     return json(await read(env.DB, uid));
   } catch {
-    return json({ error: "Search service unavailable. Try again later." }, 503);
+    return json({ error: "Service unavailable. Try again later." }, 503);
   }
 }
 

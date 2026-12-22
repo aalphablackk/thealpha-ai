@@ -13,3 +13,9 @@ CREATE TABLE IF NOT EXISTS feed_cache (
  fetched INTEGER NOT NULL,
  payload TEXT NOT NULL
 );
+
+-- One shared daily request budget per explicitly authorized model owner.
+CREATE TABLE IF NOT EXISTS model_quota (
+ uid TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL,
+ PRIMARY KEY(uid,day)
+);

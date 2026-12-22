@@ -4,7 +4,10 @@
   "compatibility_date": "2026-06-01",
   "vars": {
     "FIREBASE_PROJECT_ID": "replace-project-id",
-    "APP_ORIGIN": "https://replace-project-id.web.app"
+    "APP_ORIGIN": "https://replace-project-id.web.app",
+    "MODEL_OWNER_UID": "",
+    "GROQ_MODEL": "",
+    "GEMINI_MODEL": ""
   },
   "triggers": { "crons": ["*/5 * * * *"] },
   "d1_databases": [

@@ -1085,3 +1085,16 @@ pre {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }
+
+.call-controls {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  margin:10px 0;
+}
+.call-controls small { width:100%; text-align:center; }
+.streaming-reply { opacity:.85; }
+.setup h3 { margin:14px 0 8px; }
+.setup > small { margin:8px 0; }

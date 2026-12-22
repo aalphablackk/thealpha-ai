@@ -45,3 +45,10 @@
 - Updated simulated audio regression to verify repeat start is idempotent, both audio nodes stop and disconnect, and another alarm can ring; added local command acknowledgement test. 32 unit tests and production build pass. Actual sustained playback remains for local device review.
 
 - Owner requested a hands-free “Hi, TheAlpha” wake phrase and call mode. Added Phase 2 acceptance criteria: call first, optional local wake detection with deliberate enable/disable, microphone visibility, no default background listening, no pre-trigger audio uploads, and no implied action approval. Documentation only; no new voice implementation or merge.
+
+
+### Phase 2 review slice — 22 December 2026
+- Owner accepted Phase 1 and approved promotion to main. PR #2 merged to the career/voice branch, PR #3 promoted the complete accepted baseline to main at `1648d2c`.
+- Created `feature/phase-2-conversation` from that exact main commit. Added fixed-destination Groq/Gemini streaming gateway, local loopback development adapter and production owner-UID/D1 request cap, explicit provider selection, bounded text context, cancellation, opt-in half-duplex call lifecycle, mute, short TTS chunks and guarded foreground local-only wake phrase. No keys added, no external provider requests, no deploy.
+- 16 new focused tests + 32 baseline tests passed (48 total), both TS checks and production build passed. Real Vite route security checks and simulated compiled React UI also passed; test details and live acceptance steps in [Phase 2 handoff](PHASE-2-CONVERSATION.md).
+- User acceptance still required, including live provider with private key and free model, real microphone/audio, cancellation/permission denial and wake support when installed. Full voice-activated acoustic barge-in and subsequent agent tools are not represented as complete.

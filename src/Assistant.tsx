@@ -9,6 +9,10 @@ import {
   X,
   History,
   Trash2,
+  Phone,
+  PhoneOff,
+  MicOff,
+  AudioLines,
 } from "lucide-react";
 import {
   careerIntent,
@@ -19,7 +23,11 @@ import {
 import Core from "./Core";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
-import { createVoiceTurn, type Recognition } from "./voiceTurn";
+import { createVoiceTurn } from "./voiceTurn";
+import { createCallLifecycle } from "./callLifecycle";
+import { speechChunks } from "./speechChunks";
+import { startWakeListener, type RecognitionConstructor } from "./wakeWord";
+import { askProvider, getProviders, modelHistory, type ProviderOption } from "./modelClient";
 import { createTimerAlert } from "./timerAlert";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
@@ -35,8 +43,8 @@ import {
   kinds,
 } from "./model";
 type Win = Window & {
-  SpeechRecognition?: new () => Recognition;
-  webkitSpeechRecognition?: new () => Recognition;
+  SpeechRecognition?: RecognitionConstructor;
+  webkitSpeechRecognition?: RecognitionConstructor;
 };
 export default function Assistant({
   backend,
@@ -72,9 +80,28 @@ export default function Assistant({
     [settings, show] = useState(false),
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
+  const [providers, setProviders] = useState<ProviderOption[]>([]);
+  const [providerStatus, setProviderStatus] = useState("Checking configured providers…");
+  const [provider, setProvider] = useState("");
+  const [cloud, setCloud] = useState<AbortController | null>(null);
+  const [partial, setPartial] = useState<{q:string;a:string}|null>(null);
+  const [call, setCall] = useState(false);
+  const [callMuted, setCallMuted] = useState(false);
+  const interruptedQuestion = useRef("");
+  const [wake, setWake] = useState(false);
+  const speechGeneration = useRef(0);
+  const modelRequest = useRef<AbortController | null>(null);
+  const restartAfterInterrupt = useRef(false);
+  const wakeRequest = useRef<AbortController | null>(null);
+  const localCall = useRef(false);
+  const listenLatest = useRef<()=>void>(()=>{});
+  const callLifeRef = useRef<ReturnType<typeof createCallLifecycle> | null>(null);
+  if (!callLifeRef.current)
+    callLifeRef.current = createCallLifecycle(() => listenLatest.current(), setCall);
+  const callLife = callLifeRef.current;
   const { messages, status: historyStatus, append, clear } = useChatHistory(backend, uid);
   const transcript = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (chatHome && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight; }, [messages.length, messages.at(-1)?.id, chatHome]);
+  useEffect(() => { if (chatHome && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight; }, [messages.length, messages.at(-1)?.id, chatHome, partial?.a]);
   const [now, time] = useState(Date.now()),
     [end, setEnd] = useState(() =>
       Number(localStorage.getItem("timer." + uid) || 0),
@@ -88,7 +115,14 @@ export default function Assistant({
     inFlight = useRef(false),
     llm = useRef<Engine | null>(null),
     mounted = useRef(true);
+  function stopWake() {
+    const current = wakeRequest.current;
+    wakeRequest.current = null;
+    current?.abort();
+    setWake(false);
+  }
   function stop() {
+    speechGeneration.current++;
     window.speechSynthesis?.cancel();
     speaking(false);
     const turn = voiceTurn.current;
@@ -96,45 +130,91 @@ export default function Assistant({
     turn?.cancel();
     listen(false);
   }
+  function endCall(message = "Call ended. Your microphone is off.") {
+    callLife.end();
+    setCallMuted(false);
+    interruptedQuestion.current = "";
+    restartAfterInterrupt.current = false;
+    stopWake();
+    stop();
+    modelRequest.current?.abort();
+    tip(message);
+  }
+  async function refreshProviders() {
+    setProviderStatus("Checking configured providers…");
+    try {
+      const next = await getProviders(backend);
+      if (!mounted.current) return;
+      setProviders(next);
+      setProvider(old => next.some(p=>p.id===old) ? old : "");
+      setProviderStatus(next.length ? "Choose a provider to enable cloud replies." : "No cloud provider configured. Local models and commands still work.");
+    } catch (e) {
+      if (mounted.current) setProviderStatus((e as Error).message);
+    }
+  }
   function dismissAlarm() {
     timerAlert.current.stop();
     setAlarm(false);
     setAlarmSound(false);
     tip("Timer alarm stopped.");
   }
-  function say(answer: string) {
+  function say(answer: string, followUp = false) {
     stop();
+    const generation = speechGeneration.current;
     if (
       !window.speechSynthesis ||
       typeof SpeechSynthesisUtterance === "undefined"
     ) {
       tip("Speech is unavailable on this device.");
+      if (followUp) callLife.end();
       return;
     }
-    const u = new SpeechSynthesisUtterance(answer.slice(0, 1200));
-    u.onend = () => speaking(false);
-    u.onerror = (e) => {
-      speaking(false);
-      if (e.error !== "canceled" && e.error !== "interrupted")
-        tip("Speech unavailable. Your answer is shown in text.");
-    };
-    speaking(true);
-    try {
-      speechSynthesis.speak(u);
-    } catch {
-      speaking(false);
-      tip("Use the text reply. Speech could not start.");
+    const chunks = speechChunks(answer);
+    let index = 0;
+    function speakNext() {
+      if (generation !== speechGeneration.current || !mounted.current) return;
+      if (index === chunks.length) {
+        speaking(false);
+        if (followUp) callLife.next();
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(chunks[index++]);
+      u.onend = speakNext;
+      u.onerror = (e) => {
+        if (generation !== speechGeneration.current) return;
+        speaking(false);
+        if (followUp) callLife.end();
+        if (e.error !== "canceled" && e.error !== "interrupted")
+          tip("Speech unavailable. Your answer is shown in text.");
+      };
+      try { window.speechSynthesis.speak(u); }
+      catch {
+        speaking(false);
+        if (followUp) callLife.end();
+        tip("Use the text reply. Speech could not start.");
+      }
     }
+    speaking(true);
+    speakNext();
   }
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    void refreshProviders();
+    const hidden = () => { if (document.hidden && (callLife.isActive() || wakeRequest.current || voiceTurn.current)) endCall("Call ended because this page is no longer visible."); };
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
       mounted.current = false;
+      callLife.end();
+      stopWake();
       stop();
+      modelRequest.current?.abort();
       llm.current?.close();
       timerAlert.current.close();
-    },
-    [],
-  );
+      document.removeEventListener("visibilitychange",hidden);
+    };
+  }, []);
+  // Leaving the conversation must not leave the microphone open in a workspace.
+  useEffect(() => { if (!chatHome && (callLife.isActive() || wakeRequest.current)) endCall(); }, [chatHome]);
   useEffect(() => {
     localStorage.setItem("timer." + uid, String(end));
     if (!end) return;
@@ -162,6 +242,7 @@ export default function Assistant({
     };
   }, [end, alarm]);
   async function enable(native: boolean) {
+    stopWake();
     wait(true);
     tip("Preparing model…");
     try {
@@ -172,6 +253,7 @@ export default function Assistant({
       }
       llm.current = e;
       setEngine(e);
+      setProvider("");
       show(false);
       tip("On-device AI is ready.");
     } catch (err) {
@@ -183,7 +265,15 @@ export default function Assistant({
   async function ask(value: string, spoken = false) {
     const q = value.trim();
     if (!q || busy || inFlight.current) return;
+    stopWake();
+    const beganInCall = callLife.isActive();
+    if (beganInCall && /^(?:(end|stop) (the )?call|hang up(?: (the )?call)?)[.!]?$/i.test(q)) {
+      endCall();
+      compose("");
+      return;
+    }
     if (hasKey(q)) {
+      if (beganInCall) callLife.end();
       tip("Remove credentials before asking.");
       return;
     }
@@ -193,6 +283,7 @@ export default function Assistant({
     tip("");
     wait(true);
     let a = "";
+    let complete = false;
     try {
       const today = dateKey(),
         tasks = ordered(items.filter((i) => i.area === 0 && i.date === today));
@@ -237,7 +328,18 @@ export default function Assistant({
         a = result.answer;
       } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
         a = summary(items, area, today);
-      else if (engine) {
+      else if (provider) {
+        const request = new AbortController();
+        modelRequest.current = request;
+        setCloud(request);
+        setPartial({q,a:""});
+        const interrupted = interruptedQuestion.current;
+        const context = interrupted ? [...messages, {id:"interrupted",q:interrupted,a:"[Previous reply interrupted before completion.]",createdAt:Date.now()}] : messages;
+        a = await askProvider(backend,provider,modelHistory(context,q),text=>{
+          if (mounted.current && !request.signal.aborted) setPartial({q,a:text});
+        },request.signal);
+        if (request.signal.aborted || !mounted.current) throw Error("Reply cancelled.");
+      } else if (engine) {
         const previous = messages
           .slice(-2)
           .map((m) => m.q + "\n" + m.a)
@@ -250,9 +352,11 @@ export default function Assistant({
         );
       } else {
         show(true);
-        tip("Enable a free local model for this question, then send it again.");
+        callLife.end();
+        tip("Choose a configured cloud provider or enable an on-device model, then send again.");
         return;
       }
+      if (!mounted.current) return;
       if (intent && window.matchMedia?.("(max-width: 850px)").matches) {
         document
           .querySelector("#assistant")
@@ -262,26 +366,40 @@ export default function Assistant({
       compose("");
       expand(false);
       spokenDraft.current = "";
-      if (mounted.current && shouldSpeak(mode, spoken)) say(a);
+      complete = true;
+      interruptedQuestion.current = "";
+      if (mounted.current && (callLife.isActive() || (!beganInCall && shouldSpeak(mode, spoken))))
+        say(a,callLife.isActive());
       show(false);
     } catch (e) {
-      tip((e as Error).message);
+      if (mounted.current) tip(modelRequest.current?.signal.aborted ? "Reply cancelled. Your draft is available." : (e as Error).message);
+      if (!restartAfterInterrupt.current) callLife.end();
     } finally {
+      modelRequest.current = null;
       inFlight.current = false;
-      wait(false);
+      if (mounted.current) {
+        setCloud(null);
+        setPartial(null);
+        wait(false);
+        if (restartAfterInterrupt.current) {
+          restartAfterInterrupt.current = false;
+          if (callLife.isActive()) { compose(""); callLife.next(); }
+        } else if (!complete && beganInCall) callLife.end();
+      }
     }
   }
   const askLatest = useRef(ask);
   askLatest.current = ask;
   async function clearChat() {
     if (busy || !window.confirm("Clear all saved conversation history?")) return;
-    stop();
+    endCall();
     wait(true);
     try {
       await clear();
       llm.current?.close();
       llm.current = null;
       setEngine(null);
+      setProvider("");
       expand(false);
       tip("Conversation history cleared and model unloaded.");
     } catch (err) {
@@ -290,31 +408,33 @@ export default function Assistant({
       wait(false);
     }
   }
-  function toggle() {
-    if (mic) {
-      stop();
-      tip("Voice input stopped. You can edit or send the draft.");
-      return;
-    }
-    if (busy || inFlight.current) return;
-    if (talk) stop(); // Allow a new microphone turn to interrupt spoken playback.
+  function startListening() {
+    if (busy || inFlight.current || document.hidden || voiceTurn.current) return;
     const w = window as Win;
     const R = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!R) {
+      callLife.end();
       tip("Speech input unavailable. Type below instead.");
       return;
     }
     timerAlert.current.prime();
     try {
-      const turn = createVoiceTurn(new R(), {
+      const recognition = new R();
+      if (callLife.isActive() && localCall.current) {
+        if (!("processLocally" in recognition)) throw Error("Local speech recognition unavailable.");
+        recognition.processLocally = true;
+      }
+      const turn = createVoiceTurn(recognition, {
         draft(text) {
           spokenDraft.current = text;
           compose(text);
         },
-        ended() {
+        ended(outcome) {
           voiceTurn.current = null;
           listen(false);
-          tip("Voice input ended. Edit or send the draft if needed.");
+          if (outcome === "submitted" || outcome === "cancelled") return;
+          callLife.end();
+          tip(outcome === "incomplete" ? "Recognition was incomplete. Edit or send your draft." : "Voice input ended. Start again when ready.");
         },
         submit(text) {
           tip("");
@@ -326,11 +446,94 @@ export default function Assistant({
       });
       voiceTurn.current = turn;
       listen(true);
-      tip("Listening… pause to send automatically. Tap Stop to cancel.");
+      tip(callLife.isActive() ? "Call is listening. Pause to send; End call stops the microphone." : "Listening… pause to send automatically. Tap Stop to cancel.");
       turn.start();
     } catch {
       listen(false);
+      callLife.end();
       tip("Microphone unavailable.");
+    }
+  }
+  listenLatest.current = startListening;
+  function beginCall(fromWake = false) {
+    if (busy || inFlight.current || document.hidden || draft.trim() || mic || talk) {
+      tip("Send or clear your draft and finish the current action before starting a call.");
+      return;
+    }
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
+      tip("Speech output is unavailable. Use text or one-off dictation.");
+      return;
+    }
+    stopWake();
+    setCallMuted(false);
+    localCall.current = fromWake;
+    timerAlert.current.prime();
+    callLife.start();
+  }
+  function interrupt() {
+    if (modelRequest.current) {
+      restartAfterInterrupt.current = callLife.isActive();
+      if (restartAfterInterrupt.current) interruptedQuestion.current = partial?.q || draft;
+      modelRequest.current.abort();
+      return;
+    }
+    stop();
+    if (callLife.isActive()) callLife.next();
+    else startListening();
+  }
+  function muteCall() {
+    if (callMuted) {
+      if (busy || talk || draft.trim()) { tip("Finish the current reply and send or clear your draft before resuming."); return; }
+      setCallMuted(false);
+      callLife.resume();
+    } else {
+      callLife.pause();
+      setCallMuted(true);
+      const turn = voiceTurn.current;
+      voiceTurn.current = null;
+      turn?.cancel();
+      listen(false);
+      tip("Call muted. Resume when ready.");
+    }
+  }
+  function toggle() {
+    if (wakeRequest.current) stopWake();
+    if (call && callMuted) { muteCall(); return; }
+    if (mic || call && !talk && !cloud) {
+      endCall("Voice input stopped. You can edit or send the draft.");
+      return;
+    }
+    if (cloud || talk) { interrupt(); return; }
+    if (busy || inFlight.current) return;
+    startListening();
+  }
+  async function toggleWake() {
+    if (wakeRequest.current) { stopWake(); tip("Wake phrase disabled."); return; }
+    if (busy || mic || talk || call || draft.trim() || document.hidden) {
+      tip("Finish the current action and clear your draft before enabling the wake phrase.");
+      return;
+    }
+    const w = window as Win, R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!R) { tip("On-device wake detection is unavailable in this browser."); return; }
+    const control = new AbortController();
+    wakeRequest.current = control;
+    setWake(true);
+    tip("Checking local wake recognition…");
+    try {
+      await startWakeListener(R, control.signal, () => {
+        if (control.signal.aborted || document.hidden || !mounted.current) return;
+        stopWake();
+        tip("Wake phrase heard. Starting a local speech call…");
+        beginCall(true);
+      }, () => {
+        if (control.signal.aborted || !mounted.current) return;
+        stopWake(); tip("Wake listening ended. Re-enable it when ready.");
+      });
+      if (!control.signal.aborted && mounted.current && wakeRequest.current === control)
+        tip("Wake listening is on-device. Say “Hi, TheAlpha” to start a call.");
+    } catch (e) {
+      if (control.signal.aborted || !mounted.current) return;
+      stopWake(); tip((e as Error).message);
     }
   }
   const last = messages.at(-1);
@@ -348,21 +551,33 @@ export default function Assistant({
             {chatHome ? <Trash2 /> : <History />}
           </button>
           <button
-            title="On-device AI"
-            aria-label="On-device AI"
-            onClick={() => show(!settings)}
+            title="AI model settings"
+            aria-label="AI model settings"
+            onClick={() => { if (call || wake) endCall(); show(!settings); }}
           >
             <Settings2 />
           </button>
         </div>
       </div>
       {chatHome && <small className="history-status" role="status">{historyStatus}</small>}
+      {chatHome && <div className="call-controls">
+        <button type="button" className={call ? "secondary" : "primary"} disabled={!call && (busy || mic || talk || !!draft.trim())} onClick={()=>call ? endCall() : beginCall()}>
+          {call ? <PhoneOff/> : <Phone/>}{call ? "End call" : "Start voice call"}
+        </button>
+        {call && <button type="button" className="secondary" aria-pressed={callMuted} onClick={muteCall}><MicOff/>{callMuted ? "Resume microphone" : "Mute microphone"}</button>}
+        {call && !callMuted && (talk || cloud) && <button type="button" className="secondary" onClick={interrupt}><Mic/>Interrupt and speak</button>}
+        {!call && <button type="button" className="secondary" disabled={!wake && (busy || mic || talk || !!draft.trim())} aria-pressed={wake} onClick={()=>void toggleWake()}><AudioLines/>{wake ? "Disable wake phrase" : "Enable wake phrase"}</button>}
+        {call && <small role="status">Voice call · {callMuted ? "Microphone muted" : "Mic only listens on your turn"} · Say “end call” or use End call.</small>}
+        {wake && <small role="status">Local wake listener enabled · Visible page only.</small>}
+      </div>}
+      {chatHome && !call && !wake && <small className="call-disclosure">Voice calls use the browser’s speech service; it may process audio online. Wake detection requires installed on-device recognition.</small>}
       <label className="replyMode">
         Replies
         <select
           value={mode}
-          disabled={busy}
+          disabled={busy || call}
           onChange={(e) => {
+            stopWake();
             stop();
             const next = e.target.value as Mode;
             setMode(next);
@@ -377,27 +592,43 @@ export default function Assistant({
       {(chatHome || !settings) && (
         <button
           className={"orb " + (last ? "small" : "")}
-          disabled={busy}
+          disabled={busy && !cloud}
           onClick={toggle}
           aria-label={mic ? "Stop voice input" : talk ? "Interrupt and speak" : "Voice input"}
         >
           <Core active={mic || talk || busy} />
         </button>
       )}
-      <button className="state" onClick={() => show(!settings)}>
-        {mic
+      <button className="state" onClick={() => { if (call || wake) endCall(); show(!settings); }}>
+        {wake ? "Local wake listener" : mic
           ? "Listening"
           : talk
             ? "Speaking"
             : busy
               ? "Working"
-              : engine
+              : provider ? providers.find(p=>p.id===provider)?.name || "Cloud AI" : engine
                 ? "On-device AI"
                 : "Local commands"}
       </button>
       {settings && (
         <section className="setup">
-          <h3>Free on-device AI</h3>
+          <h3>Choose an AI model</h3>
+          <label>Cloud provider
+            <select aria-label="Cloud provider" disabled={busy} value={provider} onChange={e=>{
+              const next=e.target.value;
+              if (next && !window.confirm("Send your question and up to six recent conversation turns to this AI provider? Provider privacy and billing terms apply. Alpha never automatically switches providers.")) return;
+              if (next && engine) { engine.close(); setEngine(null); llm.current=null; }
+              setProvider(next);
+              if (next) { show(false); tip("Cloud provider selected. Send your question when ready."); }
+            }}>
+              <option value="">None (local only)</option>
+              {providers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}
+            </select>
+          </label>
+          <small role="status">{providerStatus}</small>
+          <button type="button" className="link" disabled={busy} onClick={()=>void refreshProviders()}>Check providers again</button>
+          <small>API keys and model IDs are configured in the local server or Worker, never in this chat. The app limits requests; provider free limits and billing settings still apply.</small>
+          <h3>On-device AI</h3>
           {engine ? (
             <button
               className="secondary"
@@ -434,9 +665,7 @@ export default function Assistant({
               </button>
             </>
           )}
-          <p>
-            Speech may use your browser’s online service. Pause after speaking to send automatically. Tap Stop to cancel; typing remains available.
-          </p>
+          <p>Speech may use the browser's online service. Call mode automatically listens after each spoken reply; use Interrupt and speak to interrupt playback or a streamed reply. Wake mode is optional, local only, and requires an installed on-device English (UK) language pack. It never activates in the background.</p>
           <button className="link" onClick={() => show(false)}>
             Back to chat
           </button>
@@ -464,16 +693,16 @@ export default function Assistant({
         </div>
       )}
       {!settings &&
-        (last ? (
+        (last || partial ? (
           <div className="answers" ref={transcript} role="log" aria-label="Conversation history" tabIndex={0} aria-live="polite">
-            {(chatHome ? messages : history ? messages.slice().reverse() : [last]).map((m) => (
+            {(chatHome ? messages : history ? messages.slice().reverse() : last ? [last] : []).map((m) => (
               <section key={m.id}>
                 <b className="user-message">{m.q}</b>
                 <p className="alpha-message">{m.a}</p>
                 <button
                   className="link"
                   disabled={busy}
-                  onClick={() => (talk ? stop() : say(m.a))}
+                  onClick={() => { if (call || wake) endCall(); if (talk) stop(); else say(m.a); }}
                 >
                   <Volume2 />
                   {talk ? "Stop" : "Read aloud"}
@@ -492,6 +721,11 @@ export default function Assistant({
                 </button>
               </section>
             ))}
+            {partial && <section className="streaming-reply" aria-label="Generating reply">
+              <b className="user-message">{partial.q}</b>
+              <p className="alpha-message" aria-live="off">{partial.a || "Thinking…"}</p>
+              <small role="status">Generating reply…</small>
+            </section>}
             {history && !chatHome && (
               <button
                 className="link"
@@ -520,7 +754,7 @@ export default function Assistant({
         <button
           type="button"
           aria-label={mic ? "Stop microphone" : talk ? "Interrupt and speak" : "Microphone"}
-          disabled={busy}
+          disabled={busy && !cloud}
           onClick={toggle}
         >
           {mic || talk ? <Square /> : <Mic />}
@@ -533,7 +767,8 @@ export default function Assistant({
           value={draft}
           placeholder="Ask Alpha…"
           onChange={(e) => {
-            if (voiceTurn.current) stop();
+            if (call || wake) endCall();
+            else if (voiceTurn.current) stop();
             spokenDraft.current = "";
             compose(e.target.value);
           }}
@@ -548,13 +783,13 @@ export default function Assistant({
             }
           }}
         />
-        <button
+        {cloud ? <button type="button" className="secondary" aria-label="Stop reply" onClick={()=>{callLife.end(); modelRequest.current?.abort();}}><Square/></button> : <button
           className="primary"
           aria-label="Send"
           disabled={!draft.trim() || busy}
         >
           <Send />
-        </button>
+        </button>}
       </form>
       <div className="quick">
         <button

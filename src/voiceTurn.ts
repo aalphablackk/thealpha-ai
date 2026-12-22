@@ -1,7 +1,9 @@
-// One browser speech-recognition turn. Real-time duplex conversation is Phase 2.
+// One browser speech-recognition turn. Repeated call turns reuse this bounded controller.
 export const SILENCE_MS = 1400;
 export type SpeechResult = ArrayLike<{ transcript: string }> & { isFinal: boolean };
+export type VoiceOutcome = "submitted" | "cancelled" | "empty" | "incomplete" | "error";
 export type Recognition = {
+  processLocally?: boolean;
   start(): void;
   stop(): void;
   abort(): void;
@@ -19,7 +21,7 @@ export function createVoiceTurn(
   callbacks: {
     draft(text: string): void;
     submit(text: string): void;
-    ended(): void;
+    ended(outcome: VoiceOutcome): void;
     error(): void;
   },
   silenceMs = SILENCE_MS,
@@ -27,13 +29,16 @@ export function createVoiceTurn(
   let active = true, stopping = false, finalText = "", preview = "";
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const clear = () => clearTimeout(timeout);
-  function finish(send: boolean) {
+  function finish(reason: "ended" | "cancelled" | "error") {
     if (!active) return;
     active = false;
     clear();
-    callbacks.ended();
+    const outcome: VoiceOutcome = reason === "ended"
+      ? finalText && finalText === preview ? "submitted" : preview ? "incomplete" : "empty"
+      : reason;
+    callbacks.ended(outcome);
     // Don't send an incomplete or failed recognition. Preserve the draft for review.
-    if (send && finalText && finalText === preview) callbacks.submit(finalText);
+    if (outcome === "submitted") callbacks.submit(finalText);
   }
   function pause() {
     clear();
@@ -41,7 +46,7 @@ export function createVoiceTurn(
     timeout = setTimeout(() => {
       if (!active || stopping) return;
       stopping = true;
-      try { recognition.stop(); } catch { finish(false); callbacks.error(); }
+      try { recognition.stop(); } catch { finish("error"); callbacks.error(); }
     }, silenceMs);
   }
   recognition.lang = "en-GB";
@@ -58,19 +63,19 @@ export function createVoiceTurn(
   };
   recognition.onspeechstart = clear;
   recognition.onspeechend = pause;
-  recognition.onend = () => finish(true);
+  recognition.onend = () => finish("ended");
   recognition.onerror = () => {
     if (!active) return;
-    finish(false);
+    finish("error");
     callbacks.error();
   };
   return {
     start() {
-      try { recognition.start(); } catch { finish(false); callbacks.error(); }
+      try { recognition.start(); } catch { finish("error"); callbacks.error(); }
     },
     cancel() {
       if (!active) return;
-      finish(false);
+      finish("cancelled");
       try { recognition.abort(); } catch { /* Already stopped by the browser. */ }
     },
   };

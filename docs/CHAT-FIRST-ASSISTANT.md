@@ -1,6 +1,6 @@
 # Alpha AI — chat-first personal assistant roadmap
 
-Date: 22 December 2026. Status: proposed architecture and acceptance plan, not implemented or deployed.
+Date: 22 December 2026. Status: Phase 1 accepted and merged to main; Phase 2 review branch implements streamed model adapters and a foreground voice-call prototype. Live model, acoustic interruption and device acceptance remain open. Other phases are proposed, no deployment.
 Baseline: [42360c5](https://github.com/aalphablackk/thealpha-ai/commit/42360c5f3e126ed3edbb6d9df18387ac20ccf3f0) on feature/career-digests-and-voice. Preserve existing functional career, Firebase, local-command and workspace code. Do not merge or deploy this planning branch without owner review.
 
 ## Product vision
@@ -32,7 +32,7 @@ Alpha is a **general-purpose, extensible personal assistant**. It should accept 
 flowchart TD
   A[Chat UI + in-app call] --> B[Authenticated request gateway]
   B --> C[Conversation orchestrator]
-  C --> D[Model adapters: Groq, optional local inference]
+  C --> D[Model adapters: Groq, Gemini, optional local inference]
   C --> E[Bounded memory + conversation history]
   C --> F[Typed tool registry]
   F --> G[Permission and approval gate]
@@ -86,4 +86,4 @@ Use the owner's documentation-first workflow: each phase on a dedicated branch, 
 
 ## Handoff and first implementation task
 
-The latest career branch remains unmerged; existing handoff reports 23 tests and emulated/integration evidence, not live acceptance. This document intentionally describes future work. First verify the branch, build/tests, live deployment status and project selection; then implement Phase 1 without discarding existing features. Each phase records changed files, decisions, tests with mock/live distinction, screenshots, remaining risks, branch/commit and next action. Preserve working Firebase security and career scheduling; no real credentials or personal account records in this public repo.
+Phase 1 and its earlier career foundation were accepted and merged to main via PR #3, baseline 1648d2cf63daaeaf8214d4d1cbea6a028e196ff2. Phase 2 is on a new review branch. See [Phase 2 setup, evidence, and outstanding acceptance](PHASE-2-CONVERSATION.md). Each phase records changed files, decisions, tests with mock/live distinction, screenshots, remaining risks, branch/commit and next action. Preserve working Firebase security and career scheduling; no real credentials or personal account records in this public repo.

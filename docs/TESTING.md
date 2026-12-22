@@ -69,3 +69,8 @@ The production entry bundle is about 252 kB compressed. The optional model runti
 - [ ] Test a real phone keyboard, landscape mode, long CV text, browser storage restrictions and export file handling.
 
 Keep production credentials out of the test suite. Record the tested SHA again if implementation files change.
+
+
+## Phase 2 review evidence
+
+`npm run check` has 48 passing tests (32 baseline and 16 Phase 2 tests), both TypeScript checks, and a Vite build. Model-provider and speech tests use synthetic responses/fake speech. Actual loopback Vite routes accepted fake provider metadata, denied cross-origin and missing-Origin POSTs, denied an unexpected Host, rejected invalid provider, and did not expose fake keys in the served client module. The optional compiled-UI DOM smoke harness verified demo entry, explicit provider selection, streamed completion/cancel, automatic call follow-ups, mute/resume, interruption, local wake and termination with fake APIs. See [Phase 2 handoff](PHASE-2-CONVERSATION.md) for commands and real-device acceptance; these are not live mic, live provider, Firebase deployment or acoustic barge-in results.
