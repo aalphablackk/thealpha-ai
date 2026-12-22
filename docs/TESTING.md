@@ -1,6 +1,6 @@
 # Verification and release checklist
 
-**Application revision** [98084d3](https://github.com/aalphablackk/thealpha-ai/commit/98084d3daa0860b6b5b9915acbd14f4ea3ec8af6) · 22 December 2026. Documentation changes are tracked separately.
+**Application revision** [31733ce](https://github.com/aalphablackk/thealpha-ai/commit/31733ce0a38f91afe8f963640393719709f5e135) · 22 December 2026. Documentation changes are tracked separately.
 
 ## Repeatable checks
 
@@ -30,7 +30,16 @@ npx --yes firebase-tools@14.27.0 emulators:start --project demo-alpha --only aut
 
 In terminal two run `npm run dev:firebase`. Open the printed localhost URL on that computer. Create a disposable test account. Verification and reset links are printed in the emulator terminal. Auth uses port 9099 and Firestore uses 8080. Stop both terminals after testing. Emulator data is temporary by default. Do not run the integration command on top of an already-running suite.
 
-## Results
+## Feature branch results
+
+A clean checkout of the staged application tree passed `npm ci` and `npm run check` with 23 tests, Worker and React type checks and the Vite production build. The existing dependency directive and large chunk warnings remain. The entry bundle is about 257 kB compressed. The Firebase emulator integration test passed again. The dependency audit reported zero known vulnerabilities at test time.
+
+- Nine new tests cover profile validation, Lagos and daylight-saving times, ranking, feed failures and URL handling, reply modes, schedule ownership, retry and report rotation, concurrent cancellation and Firebase token verification with synthetic tokens and a simulated key endpoint. Worker database tests use an in-memory SQLite adapter.
+- Wrangler 4.176.2 ran all three schema statements locally and bundled the Worker with `--dry-run`. No Cloudflare resources were created. To repeat, use the local and dry-run commands in [Career setup](CAREER.md) with `worker/wrangler.example.json`.
+- An additional temporary jsdom harness loaded the production demo with simulated job feeds, microphone and audio output. It confirmed a partial outage, search and cache reuse, text and spoken replies, application save and profile removal. This was a simulated UI check outside the committed test suite.
+- Complete the [live career checklist](CAREER.md#live-acceptance-and-operations) on a controlled deployment. Real board access from the app, deployed authentication, cron timing and device speech remain unverified.
+
+## Earlier baseline results
 
 | Check | Evidence | Result |
 | --- | --- | --- |

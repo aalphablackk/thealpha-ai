@@ -15,3 +15,11 @@
 - Upgraded Vite to 8.4.5 after the dependency review. Added local emulator mode, guarded offline writes, refined validation, cleared model context when clearing chat and checked calendar rollover. [Application and test revision](https://github.com/aalphablackk/thealpha-ai/commit/98084d3daa0860b6b5b9915acbd14f4ea3ec8af6).
 - Completed a clean install, 14 unit tests, TypeScript check, production build and the separate emulator suite. Reviewed phone and tablet layouts. The repeat dependency audit returned zero known vulnerabilities.
 - Documented the [deployment sequence](FIREBASE.md), [architecture](ARCHITECTURE.md), [repeatable checks](TESTING.md), [study exercises](STUDY.md) and [handoff](HANDOFF.md). The remaining release step is Firebase project setup and live acceptance by the deployer.
+
+## 22 December 2026 · Career discovery and speech
+
+- Branched `feature/career-digests-and-voice` from `main` at `156ff7e`. Pushed [31733ce](https://github.com/aalphablackk/thealpha-ai/commit/31733ce0a38f91afe8f963640393719709f5e135) for the application and tests. No merge, billing setup or deployment.
+- Added four career questions, location and remote filters, editable times, match explanations, original source links, tracker drafts and assistant commands. Voice drafts receive speech by default. A typed or edited message receives text.
+- Shared the ranker and schedule code with an optional Worker and D1. Added token verification, origin checks, opt-in and deletion. No Firestore rules or persisted workspace fields changed.
+- Ran 23 tests, the production build, dependency audit, Firebase emulator integration, local D1 schema and Worker dry run. Repeated installation and checks from the staged tree. The interface check used simulated feeds and speech. See [test boundaries](TESTING.md).
+- Next, verify real feeds and devices, then test two accounts and a closed-tab schedule on an operator-owned free deployment. See [handoff](HANDOFF.md) and [operations](CAREER.md).

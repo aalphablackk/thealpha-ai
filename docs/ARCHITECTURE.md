@@ -32,11 +32,19 @@ Task workflows split up to 40 lines into separate tasks in one batch. Re-running
 
 `src/github.ts` sends one unauthenticated GET to the public GitHub repository endpoint when Import project is selected. It omits credentials and returns a draft containing repository metadata. GitHub sees the requested public repository and network address. The [unauthenticated rate limit](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) is normally 60 requests per hour per IP. A limit error leaves manual entry available.
 
+## Job searches and input modes
+
+`src/conversation.ts` recognises career requests and determines when to speak. The microphone fills a reviewable draft. Editing resets the voice flag. The reply mode is stored under `reply.{uid}`. The app always renders text. Ask and Discuss can prepare prompts for local inference. Board content is untrusted and never rendered as HTML or executed.
+
+`src/career/search.ts` shares validation, time-zone conversion, feed normalisation and ranking between the frontend and Worker. `useCareer.ts` runs at workspace level so local checks work in all six areas. `CareerPanel.tsx` owns the questions, result links and tracker drafts. The save path reuses the existing Job application editor, item rules and owner path.
+
+The optional `worker/index.ts` accepts one configured browser origin and verifies Firebase ID tokens with the Google public key set via jose, using the project's issuer and audience. Only the verified subject selects a row. GET /feed serves a half-hour public feed cache. GET, PUT and DELETE on /me retrieve, replace or cancel the schedule. PUT resets the reports. Cron selects the oldest three due records using the index on next_at. Conditional updates compare the profile revision and due time to avoid stale writes. [Operations and privacy](CAREER.md) cover data retention, consent and rollback.
+
 ## Design decisions
 
 | Choice | Benefit | Trade-off |
 | --- | --- | --- |
-| React, TypeScript and Vite on classic Hosting | Deploy static files with no application server | No unattended jobs |
+| React, TypeScript and Vite on classic Hosting | Deploy static files with no application server | Unattended career searches need a separate Worker |
 | Email/password with per-user Firestore paths | Independent accounts and synchronised records | Email delivery and quotas depend on Firebase |
 | One document per item | Efficient edits and atomic workflow creation | Initial subscription reads all records for that account |
 | Local commands and opt-in models | No paid model APIs or embedded provider keys | Browser capabilities and model quality vary |

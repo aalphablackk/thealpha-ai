@@ -1,12 +1,18 @@
 # Engineering handoff
 
-**Updated 22 December 2026** · Branch `main` · Application baseline [98084d3](https://github.com/aalphablackk/thealpha-ai/commit/98084d3daa0860b6b5b9915acbd14f4ea3ec8af6)
+**Updated 22 December 2026** · Branch `feature/career-digests-and-voice` · Tested implementation [31733ce](https://github.com/aalphablackk/thealpha-ai/commit/31733ce0a38f91afe8f963640393719709f5e135)
 
 ## Current state
 
 The Alpha Ai is a Firebase-ready application with six workspaces, a browser assistant and an independent account flow. Source and tests are in the public repository. The owner intends to deploy to a dedicated Firebase Spark project. No production Firebase deployment or project ID is recorded. The previous private ChatGPT-hosted prototype is separate. Its settings and data do not migrate into this app.
 
 The design constraint is zero paid APIs or required billing accounts. Keep the ordinary app usable when AI, microphone permissions or GitHub are unavailable. No Groq, Fish Audio, paid model API, functions backend or file storage setup is required.
+
+## Career and speech branch
+
+This branch adds a personal search profile, local scheduling, optional authenticated Worker schedules and input-aware speech. It has not been merged or deployed. No live search schedule is active from this work. Read [Career setup](CAREER.md) before testing. Leave the Worker URL unset for the base Firebase deployment. The existing Firestore schema and rules are unchanged. D1 stores a separate schedule only on opt-in.
+
+The clean build, 23 automated tests, Firebase emulator suite, local D1 schema, Worker packaging and simulated UI flow passed. Verify actual board access, speech, production ID tokens and a closed-tab cron run before claiming live support. Hosting rollback does not disable the Worker. Disable the cron separately and plan D1 cleanup.
 
 ## Start here next time
 
