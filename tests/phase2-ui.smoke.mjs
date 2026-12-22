@@ -375,6 +375,7 @@ await until(() => w.document.querySelector(".activity-panel"), "activities durin
 assert.ok(surface.contains(button("End call")));
 assert.ok(w.document.querySelector(".activity-panel").textContent.includes("Voice call"));
 click("Back to chat");
+await until(() => !w.document.querySelector(".activity-panel"), "activity closed during call");
 assert.ok(surface.parentElement.querySelector(".ask"));
 assert.ok(!surface.contains(input()));
 assert.ok(w.document.querySelector(".conversation .answers"));
