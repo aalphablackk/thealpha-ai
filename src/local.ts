@@ -11,6 +11,7 @@ export function command(
   tasks: Task[],
   end: number,
   now = new Date(),
+  alarmActive = false,
 ): { answer: string; tasks?: Task[]; end?: number } | null {
   const raw = input
     .replace(/^(?:hey\s+)?\b(?:the )?alpha(?: ai)?\b[,.! ]*/i, "")
@@ -112,9 +113,9 @@ export function command(
         }
       : { answer: "I couldn’t find that task number. Try “show tasks”." };
   }
-  if (/^(stop|cancel|clear)( the| my)? timer$/.test(q))
+  if (/^(stop|cancel|clear|dismiss|silence)( the| my)? (timer|alarm)$/.test(q))
     return {
-      answer: end ? "Timer cancelled." : "There’s no timer running.",
+      answer: alarmActive ? "Timer alarm stopped." : end ? "Timer cancelled." : "There’s no timer running.",
       end: 0,
     };
   if (/^(timer|time left|how much time is left|check timer)$/.test(q))
@@ -128,6 +129,7 @@ export function command(
     /^(?:(?:start|set)(?: a)? )?(?:timer (?:for )?)?(\d+)\s*[- ]?(s|sec|second|m|min|minute|h|hr|hour)s?(?: timer)?$/,
   );
   if (timer) {
+    if (alarmActive) return { answer: "Stop the previous timer alarm first." };
     const secs =
       Number(timer[1]) *
       (timer[2][0] === "h" ? 3600 : timer[2][0] === "m" ? 60 : 1);

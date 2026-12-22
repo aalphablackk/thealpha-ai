@@ -9,7 +9,7 @@ Choose one or two times and confirm the time zone. The defaults are **07:00** an
 | What you want | How to do it |
 | --- | --- |
 | Refresh a search | Select **Search now** or ask “Find jobs for me”. The public feed can be cached for 30 minutes. |
-| Hear the top results | Use the microphone to say “Read my latest job matches”, review the transcript and press **Send**. |
+| Hear the top results | Use the microphone to say “Read my latest job matches”, pause to send the finalized transcript automatically. Tap Stop to cancel before sending. |
 | Understand a match | In Career Hub ask “Why the first one?” or check the matched terms beside each job. |
 | Compare reports | Switch between **View previous** and **View latest**. A role may appear in both. |
 | Prepare an application | Open the source, confirm the vacancy and eligibility, then **Save to tracker** and review the draft before saving. Applying is always manual. |

@@ -111,10 +111,9 @@ function App() {
         <div className="art">
           <Core active={false} />
         </div>
-        <h1>One place for your work.</h1>
+        <h1>Your work starts with a conversation.</h1>
         <p>
-          Plan your day, learn new skills and track each project from idea to
-          outcome.
+          Ask questions, explore ideas and manage your work in one conversation.
         </p>
       </section>
       <section className="gate">
@@ -201,7 +200,7 @@ function App() {
             </>
           ) : (
             <p>
-              Try all six workspaces in this browser. Sign-in and cross-device
+              Try the chat and available workspaces in this browser. Sign-in and cross-device
               sync require a Firebase connection.
             </p>
           )}

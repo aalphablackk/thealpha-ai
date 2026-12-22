@@ -56,7 +56,15 @@ test("Auth, reset, verification, private records and isolation", async (t) => {
   await assert.rejects(setDoc(ref, { ...records[0], area: 6 }), {
     code: "permission-denied",
   });
+  const chat = doc(db, "users", user.uid, "chatTurns", "turn-1");
+  const turn = { id: "turn-1", q: "Hello", a: "Hi", createdAt: Date.now() };
+  await setDoc(chat, turn);
+  assert.deepEqual((await getDocFromServer(chat)).data(), turn);
+  await assert.rejects(setDoc(doc(db, "users", user.uid, "chatTurns", "bad"), {...turn, id: "wrong"}), {code: "permission-denied"});
+  await assert.rejects(setDoc(doc(db, "users", user.uid, "chatTurns", "bad"), {...turn, id: "bad", q: "x".repeat(3201)}), {code: "permission-denied"});
+  await assert.rejects(setDoc(chat, {...turn, a: "mutated"}), {code: "permission-denied"});
   await signOut(auth);
+  await assert.rejects(getDocFromServer(chat), {code: "permission-denied"});
   await assert.rejects(getDocFromServer(ref), { code: "permission-denied" });
   await sendPasswordResetEmail(auth, email);
   await createUserWithEmailAndPassword(
@@ -66,12 +74,18 @@ test("Auth, reset, verification, private records and isolation", async (t) => {
   );
   await assert.rejects(getDocFromServer(ref), { code: "permission-denied" });
   await assert.rejects(getDocsFromServer(items), { code: "permission-denied" });
+  await assert.rejects(getDocFromServer(chat), {code: "permission-denied"});
+  await assert.rejects(getDocsFromServer(collection(db, "users", user.uid, "chatTurns")), {code: "permission-denied"});
+  await assert.rejects(deleteDoc(chat), {code: "permission-denied"});
+  await assert.rejects(setDoc(doc(db, "users", user.uid, "chatTurns", "turn-2"), {...turn, id: "turn-2"}), {code: "permission-denied"});
   await assert.rejects(deleteDoc(ref), { code: "permission-denied" });
   await assert.rejects(setDoc(ref, records[0]), { code: "permission-denied" });
   await signOut(auth);
   await signInWithEmailAndPassword(auth, email, password);
   await setDoc(ref, { ...records[0], title: "Updated" });
   assert.equal((await getDocFromServer(ref)).data().title, "Updated");
+  await deleteDoc(chat);
+  assert.equal((await getDocFromServer(chat)).exists(), false);
   await deleteDoc(ref);
   assert.equal((await getDocFromServer(ref)).exists(), false);
 });

@@ -30,7 +30,11 @@ npx --yes firebase-tools@14.27.0 emulators:start --project demo-alpha --only aut
 
 In terminal two run `npm run dev:firebase`. Open the printed localhost URL on that computer. Create a disposable test account. Verification and reset links are printed in the emulator terminal. Auth uses port 9099 and Firestore uses 8080. Stop both terminals after testing. Emulator data is temporary by default. Do not run the integration command on top of an already-running suite.
 
-## Feature branch results
+## Phase 1 chat-first branch results
+
+See [the Phase 1 handoff](PHASE-1-CHAT-FIRST.md). 32 unit tests passed (26 original plus 6 simulated voice-turn, Web Audio and alarm acknowledgement regressions); Worker typecheck and the production build passed. Firebase CLI 14.27.0 + Java 21 emulator integration passed, including owner-only chat-turn create/read/delete and denied overwrite/invalid/cross-account operations. A production DOM simulation passed the chat-first, workspace and persistence flow. Real browser visuals, native device voice and live Firebase deployment were not tested for this branch; review locally before approval.
+
+## Earlier feature branch results
 
 A clean checkout of the staged application tree passed `npm ci` and `npm run check` with 23 tests, Worker and React type checks and the Vite production build. The existing dependency directive and large chunk warnings remain. The entry bundle is about 257 kB compressed. The Firebase emulator integration test passed again. The dependency audit reported zero known vulnerabilities at test time.
 
