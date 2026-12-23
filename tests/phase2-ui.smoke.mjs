@@ -11,6 +11,7 @@ const dom = new JSDOM(html, {
 });
 const w = dom.window;
 const researchRequests = [];
+const companionActions=[]; let companionState={state:"closed"};
 let researchFailure = false;
 const requests = [],
   recognitions = [],
@@ -179,6 +180,15 @@ w.AudioContext = class {
 let stall = false, responseMode = 'default';
 w.fetch = async (url, init = {}) => {
   url = String(url);
+  if (url.startsWith("http://127.0.0.1:43131/")) {
+    const action=url.split("/").at(-1);companionActions.push(action);
+    assert.equal(init.headers.Authorization,"Bearer "+"A".repeat(43));
+    if(action==="open"){assert.equal(JSON.parse(init.body).url,"https://github.com/");companionState={state:"open",url:"https://github.com/",title:"Verified Github sample",checkedAt:1000};}
+    else if(action==="preview")return Response.json({...companionState,jpeg:"YWJj"});
+    else if(action==="takeover")companionState={state:"manual"};
+    else if(action==="close")companionState={state:"closed"};
+    return Response.json(companionState);
+  }
   if (url.includes("/__/firebase/init.json"))
     throw Error("Firebase unavailable in test");
   if (url === "/__alpha/model/providers")
@@ -380,7 +390,7 @@ await until(()=>!button("Send").disabled,"help ready");
 click("Send");
 await until(()=>countNow()===beforeHelp+1 && input().value==="", "structured help answer");
 const helpPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
-assert.deepEqual([...helpPanel.querySelectorAll("h2")].map(h=>h.textContent),["Learn & create","Stay organized","Memory & research","Career & study","Voice and chat","Still in development"]);
+assert.deepEqual([...helpPanel.querySelectorAll("h2")].map(h=>h.textContent),["Learn & create","Stay organized","Memory & research","Career & study","Voice and chat","Browser companion","Still in development"]);
 assert.match(helpPanel.textContent,/Groq/);
 assert.equal(requests.length,beforeHelpProvider);
 // Private memory never becomes a saved chat turn or a public model payload.
@@ -455,6 +465,37 @@ await until(()=>w.document.querySelector("a[href='https://doi.org/10.1234/sample
 assert.match(w.document.querySelector(".answers").textContent,/Edge research/);
 assert.equal(researchRequests.length,5);
 assert.equal(requests.length,beforeMemoryRequests);
+// Pair only in Settings, keep the token out of chat and provider traffic.
+click("AI model settings");
+const companionSection=await until(()=>[...w.document.querySelectorAll("details")].find(d=>d.textContent.includes("Browser companion")),"companion settings visible");
+companionSection.querySelector("summary").click();
+const code=w.document.querySelector('[aria-label="Companion pairing code"]');
+Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,"value").set.call(code,"A".repeat(43));
+code.dispatchEvent(new w.Event("input",{bubbles:true}));
+click("Pair companion");await until(()=>companionSection.textContent.includes("paired")&&button("Disconnect"),"companion paired");
+click("Back to chat");
+type("Open website https://github.com/");click("Send");await until(()=>confirmation(),"browser request approval");
+confirmButton("Cancel").click();await until(()=>!confirmation()&&w.document.querySelector(".answers").textContent.includes("Website not opened"),"browser denied");
+assert.deepEqual(companionActions,["status"]);
+type("Open website https://github.com/");click("Send");await until(()=>confirmation(),"browser approval repeated");
+confirmButton("Open website").click();await until(()=>w.document.querySelector(".answers").textContent.includes("Opened the approved website"),"browser opened");
+assert.deepEqual(companionActions,["status","open"]);
+assert.equal(requests.length,beforeMemoryRequests);
+click("AI model settings");
+const companionSectionAgain=await until(()=>[...w.document.querySelectorAll("details")].find(d=>d.textContent.includes("Browser companion")),"companion settings again");
+if(!companionSectionAgain.open)companionSectionAgain.querySelector("summary").click();
+assert.match(companionSectionAgain.textContent,/Verified Github sample/);
+click("Show private preview");await until(()=>confirmation(),"preview approval");confirmButton("Show screenshot").click();
+await until(()=>w.document.querySelector(".companion-preview"),"private screenshot visible");
+click("Take control manually");await until(()=>confirmation(),"takeover approval");confirmButton("Take control").click();
+await until(()=>companionSectionAgain.textContent.includes("You control the separate browser window"),"manual takeover status");
+assert.equal(w.document.querySelector(".companion-preview"),null);
+assert.equal(button("Open in companion").disabled,true);
+click("Disconnect");await until(()=>button("Pair companion"),"companion disconnected");
+assert.deepEqual(companionActions,["status","open","preview","takeover","close"]);
+assert.equal(requests.length,beforeMemoryRequests);
+assert.ok(!JSON.stringify(requests).includes("A".repeat(43)));
+click("Back to chat");
 const beforeMarkdown=countNow();
 responseMode="markdown";
 type("Explain ML roadmap");

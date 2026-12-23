@@ -1346,3 +1346,5 @@ pre {
 .session-turn-note {flex-basis:100%;opacity:.72;font-size:11px;}
 
 .memory-settings > summary {cursor:pointer;font-weight:600;padding:.6rem 0;}
+
+.companion-preview { display: block; width: min(100%, 960px); height: auto; border-radius: 8px; object-fit: contain; }

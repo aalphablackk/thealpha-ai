@@ -31,6 +31,8 @@ import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
 import { useMemory } from "./useMemory";
 import MemoryPanel from "./MemoryPanel";
+import BrowserCompanionPanel from "./BrowserCompanionPanel";
+import { browserIntent, browserDestination, createCompanionClient, type BrowserPreview } from "./browserCompanion";
 import { makeMemory, memoryIntent, matchingFacts, localMemoryContext } from "./memory";
 import { createPublicConversation } from "./publicConversation";
 import { createToolRegistry, formatResearch } from "./toolRegistry";
@@ -138,6 +140,9 @@ export default function Assistant({
   const consented = useRef(new Set<string>());
   const memory = useMemory(backend, uid);
   const [privateMode, setPrivateMode] = useState(false);
+  const [companion] = useState(() => createCompanionClient());
+  const [browserState, setBrowserState] = useState<BrowserPreview | null>(null);
+  useEffect(() => () => { void companion.disconnect().catch(() => {}); }, [companion]);
   // Private turns and failed lookups use ordinary chat bubbles, but never enter
   // saved history or a provider request. Only the Settings panel edits memory.
   const [sessionTurns, setSessionTurns] = useState<ChatTurn[]>([]);
@@ -751,6 +756,43 @@ export default function Assistant({
       }
       if (/^(?:(?:please|can you|could you|would you)\s+)?(?:remember|forget)\b/i.test(q)) {
         throw Error("For private memory, say Remember my name is …, Remember topic: …, or use the private memory editor in Settings to edit or delete facts.");
+      }
+      // Explicit browser commands are local, session-only and never model input.
+      const browserUrl = browserIntent(q);
+      if (browserUrl !== null) {
+        let answer = "";
+        try {
+          if (localOnly) throw Error("Private mode blocks external navigation.");
+          if (privateVoice) throw Error("Type this request so you can review the exact destination.");
+          if (!companion.active()) throw Error("Pair your own browser companion in Settings first.");
+          const destination = browserDestination(browserUrl);
+          const allowed = await confirmation.ask({
+            title: "Open this site in the isolated browser?",
+            description: destination + " · Read-only navigation in your paired local companion. No automatic account or website actions.",
+            confirmLabel: "Open website", focusFallback: settingsButton.current,
+          });
+          if (!allowed || !mounted.current) answer = "Website not opened.";
+          else {
+            const control = new AbortController();
+            modelRequest.current = control; setCloud(control);
+            setResearchProgress({id:"browser-progress", q, a:"Opening the approved page in your dedicated browser…", createdAt:Date.now()});
+            const result = await companion.open(destination, control.signal);
+            if (control.signal.aborted || !mounted.current) throw Error("Browser navigation cancelled.");
+            setBrowserState(result);
+            answer = result.state === "open" ? "Opened the approved website in the dedicated browser. Check Settings → Browser companion for its verified status and optional private preview." : "The companion did not confirm an open page.";
+          }
+        } catch (error) {
+          answer = error instanceof Error ? error.message : "Local browser action failed.";
+        } finally {
+          if (mounted.current) setResearchProgress(null);
+        }
+        if (mounted.current) {
+          if (!privateVoice) addSessionTurn(q, answer);
+          if (draftLatest.current.trim() === original) compose("");
+          if (callLife.isActive()) say(answer,true,true);
+        }
+        complete = true;
+        return;
       }
       // Research requests get a visible lifecycle inside the conversation,
       // including permission, errors and cancellation. Never silently generate
@@ -1807,6 +1849,13 @@ export default function Assistant({
             <div><strong>{tool.description}</strong><small>{tool.destination} · {registry.isApproved(tool.id)?"Allowed this session":"Ask before use"}</small></div>
             {registry.isApproved(tool.id)&&<button type="button" className="link" onClick={()=>{registry.revoke(tool.id);updateTools(n=>n+1);}}>Revoke</button>}
           </div>)}</div>
+          <BrowserCompanionPanel client={companion} current={browserState} update={setBrowserState}
+            disabled={busy || privateMode} requestApproval={(action, destination) => confirmation.ask({
+              title: action === "open" ? "Open this site in the isolated browser?" : action === "preview" ? "Show a private screenshot?" : "Hand the browser to you?",
+              description: destination + (action === "open" ? " · Read-only navigation. No automatic account actions." : action === "preview" ? " · Screen content stays in this session and is not sent to a model." : " · You control the separate window. Alpha cannot capture it or automatically resume."),
+              confirmLabel: action === "open" ? "Open website" : action === "preview" ? "Show screenshot" : "Take control",
+              focusFallback: settingsButton.current,
+            })}/>
           <h3>Microphone input</h3>
           <label>
             <input type="checkbox" aria-label="Noise-reduced microphone" checked={filteredInput}
