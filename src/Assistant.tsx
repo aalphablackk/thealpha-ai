@@ -29,6 +29,13 @@ import MarkdownReply from "./MarkdownReply";
 import {isNearLatest, latestScrollTop} from "./conversationScroll";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
+import { useMemory } from "./useMemory";
+import MemoryPanel from "./MemoryPanel";
+import { makeMemory, memoryIntent, matchingFacts, localMemoryContext } from "./memory";
+import { createPublicConversation } from "./publicConversation";
+import { createToolRegistry, formatResearch } from "./toolRegistry";
+import { githubResearch } from "./githubResearch";
+import { referenceResearch } from "./referenceResearch";
 import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
 import {acquireProcessedInput,supportsRecognitionTrack,voiceInputError} from "./voiceInput";
 import { createCallLifecycle } from "./callLifecycle";
@@ -50,7 +57,6 @@ import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, 
 import {
   askProvider,
   getProviders,
-  modelHistory,
   type ProviderOption,
 } from "./modelClient";
 import { createTimerAlert } from "./timerAlert";
@@ -128,8 +134,19 @@ export default function Assistant({
   const providerName = (id:string) => providers.find(p => p.id === id)?.name ?? id;
   const fallbackNames = fallbackIds.map(providerName).join(", ");
   const consented = useRef(new Set<string>());
+  const memory = useMemory(backend, uid);
+  const [privateMode, setPrivateMode] = useState(false);
+  const [privateReply, setPrivateReply] = useState("");
+  const [publicContext] = useState(createPublicConversation);
+  const [publicCallContext] = useState(createPublicConversation);
+  const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
+  const [registry] = useState(() => createToolRegistry([githubResearch(),referenceResearch()]));
+  const [toolVersion, updateTools] = useState(0);
+  useEffect(() => () => registry.close(), [registry]);
+
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   function selectProvider(choice: string) {
+    publicContext.clear(); publicCallContext.clear();
     setProviderChoice(choice);
     localStorage.setItem("provider." + uid, choice);
   }
@@ -137,7 +154,7 @@ export default function Assistant({
     const selected = providers.find(p => p.id === id);
     return confirmation.ask({
       title: "Connect " + (selected?.name ?? "cloud provider") + "?",
-      description: "Your question and up to six recent conversation turns (including private voice-call context during an active call) will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. No other provider is used without confirmation."
+      description: "Only send non-sensitive public questions. Your current question and up to six earlier completed public cloud chat turns from this session may be sent. Saved memory, saved history and prior private calls are excluded. Public call context is a separate opt-in. Use Private mode or prefix private: for confidential or personal requests. Provider privacy and billing terms apply."
         + (id === "cloudflare" ? " Confirm your account remains on Workers Free; Alpha cannot verify your plan." : id === "openrouter" ? " Only free routes are allowed. The router may send content to an upstream model provider under its privacy terms." : ""),
       confirmLabel: "Connect provider",
       focusFallback: settingsButton.current,
@@ -191,6 +208,7 @@ export default function Assistant({
       (active) => {
         setCall(active);
         if (!active) {
+          publicCallContext.clear();
           callTurns.current = [];
           sharedCallTurns.current.clear();
           lastCallAnswer.current = null;
@@ -356,6 +374,7 @@ export default function Assistant({
       if (!mounted.current) return;
       setProviders(next);
       consented.current.clear();
+      publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       setProviderStatus(
         next.length
@@ -620,6 +639,7 @@ export default function Assistant({
       llm.current = e;
       setEngine(e);
       consented.current.clear();
+      publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       selectProvider("");
       show(false);
@@ -647,7 +667,10 @@ export default function Assistant({
       return;
     }
     const sharing = beganInCall ? callShareIntent(original) : null;
-    const q = sharing?.kind === "current" ? sharing.question : original;
+    const requested = sharing?.kind === "current" ? sharing.question : original;
+    const localOnly = privateMode || /^private:\s*/i.test(requested);
+    const q = requested.replace(/^private:\s*/i, "").trim();
+    if (!q) {tip("Type a question after private:.");return;}
     if (!privateVoice && beganInCall && typingPause.current) {
       typingPause.current = false;
       setTypingPaused(false);
@@ -665,6 +688,7 @@ export default function Assistant({
     tip("");
     wait(true);
     setPartial(null);
+    setPrivateReply("");
     let a = "";
     let spokenAnswer: string | undefined;
     let received = "";
@@ -690,6 +714,56 @@ export default function Assistant({
         if (callLife.isActive()) say(reply, true, true);
         return;
       }
+      // Memory commands are explicit and never enter model payloads or saved chat.
+      const remembered = memoryIntent(q);
+      if (remembered) {
+        if (!memory.enabled || !memory.ready) throw Error("Private memory is disabled or unavailable. Check AI model settings.");
+        let reply: string;
+        if (remembered.kind === "save") {
+          const existing = matchingFacts(memory.facts, remembered.name)[0];
+          await memory.save(makeMemory(remembered.name, remembered.value, existing));
+          reply = "Saved to private memory: " + remembered.name;
+        } else {
+          const facts = remembered.kind === "list" ? memory.facts : matchingFacts(memory.facts, remembered.name);
+          reply = facts.length ? facts.map(f => f.name + ": " + f.value).join("\n") : "No matching saved memory yet.";
+        }
+        if (!mounted.current) return;
+        setPrivateReply(reply);
+        if (draftLatest.current.trim() === original) compose("");
+        complete = true;
+        if (callLife.isActive()) say(remembered.kind === "save" ? "I've saved that in private memory." : "I've displayed your private memory for you.", true, true);
+        return;
+      }
+      if (/^(?:(?:please|can you|could you|would you)\s+)?(?:remember|forget)\b/i.test(q)) {
+        throw Error("For private memory, say Remember my name is …, Remember topic: …, or use the private memory editor in Settings to edit or delete facts.");
+      }
+      const tool = localOnly ? null : registry.match(q);
+      if (tool) {
+        if (!registry.isApproved(tool.id)) {
+          const allowed = await confirmation.ask({
+            title: "Allow " + tool.description.toLowerCase() + "?",
+            description: "Send only " + tool.input + " to " + tool.destination + " for a public read-only lookup. Only use non-sensitive queries. No credentials, memory or conversation history. You can revoke permission in Settings.",
+            confirmLabel: "Allow lookup", focusFallback: settingsButton.current,
+          });
+          if (!allowed || !mounted.current || (beganInCall && !callLife.isActive())) {tip("Lookup not sent.");return;}
+          registry.approve(tool.id);updateTools(n=>n+1);
+        }
+        const control = new AbortController();
+        modelRequest.current = control;setCloud(control);
+        tip("Checking " + tool.destination + "…");
+        const evidence = await registry.run(tool.id, tool.input, control.signal);
+        if (control.signal.aborted || !mounted.current) throw Error("Lookup cancelled.");
+        a = formatResearch(evidence);
+        if (!privateVoice) {
+          await append(q, a);
+          if (draftLatest.current.trim() === original) compose("");
+        } else {
+          lastCallAnswer.current = {id:crypto.randomUUID(),a};
+        }
+        complete=true;tip("Read-only lookup completed with source links.");
+        if (callLife.isActive()) say("I checked the public source and have results with links.",true,privateVoice);
+        return;
+      }
       const today = dateKey(),
         tasks = ordered(items.filter((i) => i.area === 0 && i.date === today));
       const result = command(
@@ -704,7 +778,7 @@ export default function Assistant({
         /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
       );
       const intent = careerIntent(q);
-      if (intent && (intent !== "why" || area === 4))
+      if (!localOnly && intent && (intent !== "why" || area === 4))
         a = await careerReply(intent);
       else if (add) {
         const area = kinds.findIndex((ks) =>
@@ -735,6 +809,16 @@ export default function Assistant({
         spokenAnswer = result.speechAnswer;
       } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
         a = summary(items, area, today);
+      else if (localOnly) {
+        if (!engine) throw Error("This request stays on your device. Enable an on-device model in Settings, or use private memory commands.");
+        a = await engine.ask((memory.enabled && memory.ready ? localMemoryContext(memory.facts, q) : "") + "Current private request: " + q);
+        if (!mounted.current) return;
+        setPrivateReply(a);
+        if (draftLatest.current.trim() === original) compose("");
+        complete = true;
+        if (callLife.isActive()) say("I've displayed your private answer.", true, true);
+        return;
+      }
       else if (provider) {
         const detailed = providerChoice==="auto" && routingMode==="smart" && needsDetailedAnswer(q);
         const selected = resolveProvider(providerChoice,providers,detailed);
@@ -749,22 +833,7 @@ export default function Assistant({
         modelRequest.current = request;
         setCloud(request);
         if (!privateVoice) setPartial({ q, a: "",provider:selected });
-        const interrupted = interruptedQuestion.current;
-        const history = beganInCall
-          ? recentTurns(messages, callTurns.current)
-          : messages;
-        const context = interrupted
-          ? [
-              ...history,
-              {
-                id: "interrupted",
-                q: interrupted,
-                a: "[Previous reply interrupted before completion.]",
-                createdAt: Date.now(),
-              },
-            ]
-          : history;
-        const payload = modelHistory(context, q);
+        const payload = beganInCall && allowPublicCallContext ? publicCallContext.payload(q,false) : publicContext.payload(q, beganInCall);
         const result = await requestWithFallback({
           automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: selected, detailed,
           configured: providers, consented: consented.current, signal: request.signal,
@@ -784,6 +853,8 @@ export default function Assistant({
         if (mounted.current) tip("Reply from " + providerName(result.provider) + (result.usedFallback ? " (automatic fallback)." : detailed ? " (automatic detailed routing)." : "."));
         if (request.signal.aborted || !mounted.current)
           throw Error("Reply cancelled.");
+        if(beganInCall && allowPublicCallContext)publicCallContext.record(q,a,false);
+        else publicContext.record(q, a, beganInCall);
       } else if (engine) {
         const previous = (
           beganInCall ? recentTurns(messages, callTurns.current) : messages
@@ -806,6 +877,13 @@ export default function Assistant({
         return;
       }
       if (!mounted.current) return;
+      if (localOnly) {
+        setPrivateReply(a);
+        if (draftLatest.current.trim() === original) compose("");
+        complete = true;
+        if (callLife.isActive()) say("I've handled that locally.",true,true);
+        return;
+      }
       if (intent && window.matchMedia?.("(max-width: 850px)").matches) {
         document
           .querySelector("#assistant")
@@ -886,6 +964,7 @@ export default function Assistant({
   }
   async function continueReply(previous:PartialReply) {
     if (!previous.failed || busy || inFlight.current) return;
+    if (privateMode) {tip("Disable Private mode before continuing a public cloud reply.");return;}
     const target=continuationProvider(previous);
     if (!target) { tip("Choose a cloud provider in AI model settings to continue."); return; }
     let payload;
@@ -927,6 +1006,7 @@ export default function Assistant({
       combined=mergeContinuation(previous.a,answer);
       if(combined===previous.a)throw Error("The model repeated the previous text. Try again or choose a different approved provider.");
       await append(previous.q,combined);
+      publicContext.record(previous.q,combined,false);
       completed=true;
       if(draftLatest.current.trim()===previous.q)compose("");
       tip("Response completed by "+providerName(target)+".");
@@ -955,7 +1035,7 @@ export default function Assistant({
       {
         title: "Clear conversation history?",
         description:
-          "Your saved conversation turns will be deleted and the loaded AI model disconnected. Any notes or workspace records you saved separately will remain.",
+          "Your saved conversation turns will be deleted and the loaded AI model disconnected. Any private memory, notes or workspace records you saved separately will remain.",
         confirmLabel: "Clear history",
         destructive: true,
         focusFallback: settingsButton.current,
@@ -973,6 +1053,7 @@ export default function Assistant({
       setEngine(null);
       selectProvider("");
       consented.current.clear();
+      publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
@@ -1130,6 +1211,7 @@ export default function Assistant({
     setCallMuted(false);
     typingPause.current = false;
     setTypingPaused(false);
+    publicCallContext.clear();
     callTurns.current = [];
     sharedCallTurns.current.clear();
     lastCallAnswer.current = null;
@@ -1606,7 +1688,7 @@ export default function Assistant({
               onChange={event=>{
                 const mode=event.target.value==="priority"?"priority":"smart";
                 setRoutingMode(mode);localStorage.setItem("routing."+uid,mode);
-                setFallbackEnabled(false);consented.current.clear();
+                setFallbackEnabled(false);consented.current.clear();publicContext.clear();publicCallContext.clear();
               }}>
               <option value="smart">Smart (Gemini detailed, Groq quick)</option>
               <option value="priority">Groq first for every question</option>
@@ -1624,7 +1706,7 @@ export default function Assistant({
                   const trigger = event.currentTarget;
                   const accepted = await confirmation.ask({
                     title: "Allow approved provider fallback this session?",
-                    description: "Automatic routing may start with Gemini for detailed questions or Groq for quick chat. Only if a provider temporarily fails before output, Alpha may send the same bounded conversation context to the next approved configured provider: " + fallbackNames + ". One attempt per provider; all attempts use the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
+                    description: "Automatic routing may start with Gemini for detailed questions or Groq for quick chat. Only if a provider temporarily fails before output, Alpha may send the same public question and approved public session context to the next configured provider: " + fallbackNames + ". One attempt per provider; all attempts use the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
                     confirmLabel: "Allow provider fallback",
                     focusFallback: settingsButton.current,
                   }, trigger);
@@ -1648,6 +1730,29 @@ export default function Assistant({
             never in chat or browser storage. The app limits requests; provider
             free limits and billing settings still apply.
           </small>
+          <h3>Data & tools</h3>
+          <label><input type="checkbox" checked={privateMode} disabled={busy}
+            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();setPrivateReply("");setPartial(null);}}/>
+            Private mode (on-device model only)</label>
+          <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
+          <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}
+            onChange={async e=>{
+              if(!e.currentTarget.checked){setAllowPublicCallContext(false);publicCallContext.clear();return;}
+              const accepted=await confirmation.ask({title:"Enable public call context?",
+                description:"Only for non-sensitive questions. Completed cloud replies from this call can be reused for conversational follow-ups until the call ends. Private memory, saved history, local commands and previous calls are never included. Your browser speech service may still process spoken input.",
+                confirmLabel:"Allow public call context",focusFallback:settingsButton.current},e.currentTarget);
+              if(accepted&&mounted.current&&!inFlight.current)setAllowPublicCallContext(true);
+            }}/> Allow context for non-sensitive cloud calls (this session)</label>
+          <small>Off by default. Each call starts with empty cloud context; private calls and local memory stay separate.</small>
+          <MemoryPanel memory={memory} disabled={busy} confirmDelete={(fact,trigger)=>confirmation.ask({
+            title:"Delete this memory?",description:"Remove "+fact.name+" from your saved memory. This does not delete any separately saved notes or chat history.",
+            confirmLabel:"Delete memory",destructive:true,focusFallback:settingsButton.current,
+          },trigger)}/>
+          <h3>Read-only tools</h3>
+          <div data-tool-version={toolVersion}>{registry.manifests().map(tool=><div key={tool.id} className="row">
+            <div><strong>{tool.description}</strong><small>{tool.destination} · {registry.isApproved(tool.id)?"Allowed this session":"Ask before use"}</small></div>
+            {registry.isApproved(tool.id)&&<button type="button" className="link" onClick={()=>{registry.revoke(tool.id);updateTools(n=>n+1);}}>Revoke</button>}
+          </div>)}</div>
           <h3>Microphone input</h3>
           <label>
             <input type="checkbox" aria-label="Noise-reduced microphone" checked={filteredInput}
@@ -1880,6 +1985,11 @@ export default function Assistant({
           </button>
         </div>
       )}
+      {privateReply && !settings && !activities && <section className="private-result" role="status" aria-label="Private local result">
+        <div className="row"><strong>Private result · not saved to chat</strong><button type="button" className="icon-control" aria-label="Close private result" onClick={()=>setPrivateReply("")}><X/></button></div>
+        <p>{privateReply}</p>
+      </section>}
+      {privateMode && !settings && <small className="private-mode-indicator">Private mode · cloud and research disabled</small>}
       <form
         className="ask"
         onSubmit={(e) => {

@@ -13,6 +13,9 @@ export function capabilityAnswer({ modelName }: CapabilityContext = {}) {
     "## Stay organized",
     "- Manage task lists, mark tasks complete, summarize your day and set timers that ring until you stop them.",
     "- Try: “Add task review my project” or “Set a timer for 10 minutes”.",
+    "## Memory & research",
+    "- Save explicit private facts, edit or delete them in Settings, and recall them without sending them to an AI provider.",
+    "- Try: “Remember my preferred language is Python”, “What is my preferred language?” or “Check GitHub repo owner/repository”. Public repository metadata and Wikipedia reference results are read directly from the source with your approval. Try “Search Wikipedia for machine learning”.",
     "## Career & study",
     "- Search supported public job boards using your saved preferences, show matches, and save study topics, notes and project records.",
     "- Try: “Find jobs”, “Show my matches” or “Add topic calculus”.",
@@ -22,7 +25,7 @@ export function capabilityAnswer({ modelName }: CapabilityContext = {}) {
     "## Still in development",
     "I cannot independently operate external websites, send messages, submit job applications or execute code yet.",
   ].join("\n\n");
-  const speechAnswer = "I can help you stay organized with tasks, timers and daily summaries, search supported job boards, and keep track of study notes and projects. "
+  const speechAnswer = "I can help you stay organized with tasks, timers and daily summaries, search supported job boards, look up public GitHub and reference articles, and remember facts you explicitly save. "
     + (modelName ? `With ${modelName} selected, I can also explain ideas, help with code, and brainstorm.` : "Connect a model in settings for explanations, code help and brainstorming.")
     + " You can talk with me in a call or type a message anytime. Independent browser actions and code execution are still in development. What would you like to do?";
   return { answer, speechAnswer };

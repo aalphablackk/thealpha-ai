@@ -95,3 +95,7 @@ Owner reports text replies now behaving well and has deferred physical voice che
 
 ### Noise-aware voice review
 Owner reported fan interference and wants natural spoken interruption. Actual recognition now optionally uses a constrained microphone track on supported desktop Chromium, with confirmed-settings status and local signal meter, bounded no-speech/finalization feedback and cancellation cleanup. Calibrate ambient fan level before playback; local sustained-energy interruption opens the next speech turn automatically. Actual acoustic performance and wake availability remain unverified. See [Windows and fan retest](PHASE-2-CONVERSATION.md#real-device-windows-verification). No paid service, remote wake or recording added.
+
+## 23 December: staged release and Phase 3
+
+Owner approved Phase 2 promotion; main is 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d (PR #4). Physical voice tests and refinements live on feature/phase-2-voice-validation; app voice remains experimental. Current branch feature/phase-3-memory-research adds owner-controlled memory, public-only session context and read-only tool registry with GitHub/Wikipedia references. Review [Phase 3 handoff](PHASE-3-MEMORY-RESEARCH.md) before editing. No merge or deploy of Phase 3.

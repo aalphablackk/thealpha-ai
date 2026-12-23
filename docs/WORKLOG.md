@@ -93,3 +93,9 @@
 - Owner reports speech not recognized in a noisy environment, wants spoken barge-in during Alpha playback. Actual recognition used default browser capture; new foreground processed audio track on supported Chromium now receives browser noise/echo/gain constraints, local level meter and confirmed-settings status. Browser default remains labelled fallback, local wake unchanged.
 - Measured ambient calibration before playback, bounded no-transcript/finalization recovery, track cleanup on every terminal state. Real fan, recognition and acoustic interruption require owner hardware acceptance; no audio recorded, added charges or deployment.
 - 95/95 tests plus Worker/frontend types, production build and compiled JSDOM simulated calls passed, confirming conditioned track use, steady fan ignored, speech-energy barge-in, private context and full track release. Actual acoustic speech/wake remains user device acceptance.
+
+## 23 December 2026 · Phase 3 first review
+
+- Owner approved Phase 2 release independently of acoustic tests. Main merged PR #4 at 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d; dedicated voice branch preserves the exact tested implementation with a real-device checklist.
+- Phase 3 started from that main baseline. Implemented explicit owner memory (save/read/edit/delete/disable/export), UID-scoped Firestore rules, separate private request and ephemeral public context, and schema-validated session-authorized read-only registry. GitHub and Wikimedia reference adapters use fixed public sources, not model-generated citations. No paid dependencies or new keys.
+- 103 automated tests, frontend/Worker checks, production build, local Firebase emulator isolation and compiled UI simulation passed; actual public API lookups succeeded. Physical device voice, signed-in live Firebase/browser and full research planner remain open. See [Phase 3 review](PHASE-3-MEMORY-RESEARCH.md).

@@ -2,7 +2,7 @@
 
 A chat-first personal assistant for learning, projects, applications and daily work. Start a conversation, then reveal the workspaces when you need them. Use email and password on Firebase, or try the browser demo without an account. Your own Firebase deployment runs independently of ChatGPT.
 
-[Assistant roadmap](docs/CHAT-FIRST-ASSISTANT.md) · [Phase 1 review](docs/PHASE-1-CHAT-FIRST.md) · [Phase 2 setup and review](docs/PHASE-2-CONVERSATION.md) · [Personalised job search and voice](docs/CAREER.md) · [Deploy on Firebase Spark](docs/FIREBASE.md) · [Learn the code](docs/STUDY.md) · [Continue development](docs/HANDOFF.md) · [Test evidence](docs/TESTING.md)
+[Assistant roadmap](docs/CHAT-FIRST-ASSISTANT.md) · [Phase 1 review](docs/PHASE-1-CHAT-FIRST.md) · [Phase 2 setup and review](docs/PHASE-2-CONVERSATION.md) · [Phase 3 first review](docs/PHASE-3-MEMORY-RESEARCH.md) · [Personalised job search and voice](docs/CAREER.md) · [Deploy on Firebase Spark](docs/FIREBASE.md) · [Learn the code](docs/STUDY.md) · [Continue development](docs/HANDOFF.md) · [Test evidence](docs/TESTING.md)
 
 ## See it locally
 
