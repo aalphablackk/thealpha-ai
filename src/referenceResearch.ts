@@ -48,7 +48,7 @@ export function referenceResearch(send: typeof fetch = fetch): ReadTool {
         srsearch: topic,
         srlimit: "5",
         srnamespace: "0",
-        srprop: "",
+        srprop: "snippet",
         format: "json",
         origin: "*",
       }).toString();
@@ -70,9 +70,9 @@ export function referenceResearch(send: typeof fetch = fetch): ReadTool {
       const search: unknown[] = data.query.search;
       const articles = search
         .slice(0, 5)
-        .filter((p: unknown): p is { pageid: number; title: string } => {
+        .filter((p: unknown): p is { pageid: number; title: string; snippet?: string } => {
           if (!p || typeof p !== "object") return false;
-          const a = p as { pageid: number; title: string };
+          const a = p as { pageid: number; title: string; snippet?: string };
           return (
             Number.isSafeInteger(a.pageid) &&
             a.pageid > 0 &&
@@ -91,6 +91,14 @@ export function referenceResearch(send: typeof fetch = fetch): ReadTool {
               ? "Wikipedia article matches; verify claims with primary sources."
               : "No matching Wikipedia articles were returned.",
           },
+          ...articles.map(article => ({
+            label: article.title.slice(0, 100),
+            value: typeof article.snippet === "string"
+              ? article.snippet.replace(/<[^>]*>/g, "").replace(/&(?:amp|lt|gt|quot|nbsp|#39);/g, entity =>
+                  ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&nbsp;": " ", "&#39;": "'" })[entity] ?? entity
+                ).replace(/\s+/g, " ").trim().slice(0, 500) || "Open the article for details."
+              : "Open the article for details.",
+          })),
         ],
         sources: articles.length
           ? articles.map((a) => ({

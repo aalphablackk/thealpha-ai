@@ -137,7 +137,10 @@ test("repository lookup validates public fixed destination, strips credentials, 
     "octocat/Hello-World",
   );
   assert.equal(tool.match("read this file x/y"), null);
-  assert.equal(tool.match("check GitHub repo https://evil.example/a/b"), null);
+  assert.throws(() => tool.match("check GitHub repo https://evil.example/a/b"), /owner\/repository/);
+  assert.throws(() => tool.match("check my GitHub repo"), /owner\/repository/);
+  assert.equal(tool.match("Could you please review the GitHub repository octocat/Hello-World?"), "octocat/Hello-World");
+  assert.equal(tool.match("https://github.com/octocat/Hello-World"), "octocat/Hello-World");
   const registry = createToolRegistry([tool]);
   await assert.rejects(
     registry.run(tool.id, "octocat/Hello-World"),
@@ -217,7 +220,7 @@ test("second public reference adapter routes without special chat code; strict s
     return Response.json({
       query: {
         search: [
-          { title: "Machine learning", pageid: 233488 },
+          { title: "Machine learning", pageid: 233488, snippet: '<span class="searchmatch">Machine learning</span> uses data &amp; algorithms.' },
           { title: "malformed", pageid: "javascript:alert(1)" },
         ],
       },
@@ -235,6 +238,8 @@ test("second public reference adapter routes without special chat code; strict s
       url: "https://en.wikipedia.org/?curid=233488",
     },
   ]);
+  assert.match(formatResearch(result), /Machine learning uses data & algorithms/);
+  assert.doesNotMatch(formatResearch(result), /searchmatch/);
   await assert.rejects(
     registry.run(request.id, "email@example.com"),
     /non-sensitive/,

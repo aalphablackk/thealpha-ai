@@ -11,6 +11,7 @@ const dom = new JSDOM(html, {
 });
 const w = dom.window;
 const researchRequests = [];
+let researchFailure = false;
 const requests = [],
   recognitions = [],
   spoken = [];
@@ -190,11 +191,12 @@ w.fetch = async (url, init = {}) => {
   if (url.startsWith("https://en.wikipedia.org/w/api.php?")) {
     researchRequests.push(url);
     assert.equal(new URL(url).searchParams.get("srsearch"),"Machine learning");
-    return Response.json({query:{search:[{pageid:233488,title:"Machine learning"}]}});
+    return Response.json({query:{search:[{pageid:233488,title:"Machine learning",snippet:"Machine learning uses data."}]}});
   }
   if (url === "https://api.github.com/repos/octocat/Hello-World") {
     researchRequests.push(url);
     assert.equal(init.credentials,"omit");
+    if (researchFailure) return new Response("",{status:403});
     return Response.json({private:false,full_name:"octocat/Hello-World",default_branch:"master",open_issues_count:4,stargazers_count:2,language:"JavaScript",description:"A public sample"});
   }
   if (url === "/__alpha/model/chat") {
@@ -373,12 +375,14 @@ assert.equal(requests.length,beforeHelpProvider);
 const beforeMemoryCount=countNow(), beforeMemoryRequests=requests.length;
 type("Remember my project name is PRIVATE_MEMORY_SENTINEL");
 click("Send");
-await until(()=>w.document.querySelector(".private-result")?.textContent.includes("Saved to private memory"),"memory save");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Saved to private memory"),"memory save");
 assert.equal(countNow(),beforeMemoryCount);
 assert.equal(requests.length,beforeMemoryRequests);
+assert.equal(w.document.querySelector(".private-result,.memory-panel"),null);
+assert.ok(w.document.querySelector(".session-turn-note"));
 assert.match(w.localStorage.getItem("alpha.demo.memory.v1"),/PRIVATE_MEMORY_SENTINEL/);
 type("What is my project name?");
-click("Send");await until(()=>w.document.querySelector(".private-result")?.textContent.includes("PRIVATE_MEMORY_SENTINEL"),"private recall");
+click("Send");await until(()=>[...w.document.querySelectorAll(".answers .markdown-reply")].at(-1)?.textContent.includes("PRIVATE_MEMORY_SENTINEL"),"private recall");
 assert.equal(requests.length,beforeMemoryRequests);
 type("private: Explain my project");
 click("Send");await until(()=>w.document.body.textContent.includes("This request stays on your device"),"private model unavailable honestly");
@@ -388,8 +392,19 @@ await until(()=>confirmation(),"read-only approval");
 confirmButton("Allow lookup").click();await until(()=>countNow()===beforeMemoryCount+1&&input().value==="","source-linked actual result fixture");
 assert.equal(researchRequests.length,1);assert.equal(requests.length,beforeMemoryRequests);
 assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World']"));
+// Failed lookup is a visible conversation reply, not a pretend successful result.
+researchFailure = true;
+type("Check GitHub repo octocat/Hello-World");click("Send");
+await until(()=>[...w.document.querySelectorAll(".answers .markdown-reply")].at(-1)?.textContent.includes("GitHub's public request limit"),"GitHub failure in chat");
+assert.equal(countNow(),beforeMemoryCount+1);
+assert.equal(requests.length,beforeMemoryRequests);
+researchFailure = false;
 click("AI model settings");await until(()=>button("Revoke"),"tool permission shown");
 click("Revoke");await until(()=>!button("Revoke"),"tool permission revoked");
+const memorySetting = w.document.querySelector(".memory-settings");
+assert.equal(memorySetting.open,false);
+memorySetting.querySelector("summary").click();
+assert.equal(memorySetting.open,true);
 assert.match(w.document.querySelector(".memory-list").textContent,/PRIVATE_MEMORY_SENTINEL/);
 click("Edit");
 const memoryValue=await until(()=>w.document.querySelector('[aria-label="Memory value"]')?.value==="PRIVATE_MEMORY_SENTINEL"&&w.document.querySelector('[aria-label="Memory value"]'),"memory edit form");
@@ -401,12 +416,13 @@ type("Search Wikipedia for Machine learning");click("Send");
 await until(()=>confirmation(),"independent reference permission");
 confirmButton("Cancel").click();
 await until(()=>!confirmation(),"reference denied");
-assert.equal(researchRequests.length,1);
+assert.equal(researchRequests.length,2);
 await until(()=>!button("Send").disabled,"reference ready after deny");
 click("Send");await until(()=>confirmation(),"reference permission again");
 confirmButton("Allow lookup").click();
 await until(()=>w.document.querySelector("a[href='https://en.wikipedia.org/?curid=233488']")&&input().value==="","reference result link");
-assert.equal(researchRequests.length,2);assert.equal(requests.length,beforeMemoryRequests);
+assert.equal(researchRequests.length,3);assert.equal(requests.length,beforeMemoryRequests);
+assert.match(w.document.querySelector(".answers").textContent,/Machine learning uses data/);
 const beforeMarkdown=countNow();
 responseMode="markdown";
 type("Explain ML roadmap");
@@ -821,6 +837,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context exclusion, private memory save/recall/edit/delete and no cloud leak, independent reference tool consent/denial and source links, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context exclusion, ordinary session-only memory chat, Settings-only management, no cloud leak, visible research success/failure and sourced excerpts, independent tool consent/denial, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();

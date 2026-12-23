@@ -99,3 +99,9 @@
 - Owner approved Phase 2 release independently of acoustic tests. Main merged PR #4 at 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d; dedicated voice branch preserves the exact tested implementation with a real-device checklist.
 - Phase 3 started from that main baseline. Implemented explicit owner memory (save/read/edit/delete/disable/export), UID-scoped Firestore rules, separate private request and ephemeral public context, and schema-validated session-authorized read-only registry. GitHub and Wikimedia reference adapters use fixed public sources, not model-generated citations. No paid dependencies or new keys.
 - 103 automated tests, frontend/Worker checks, production build, local Firebase emulator isolation and compiled UI simulation passed; actual public API lookups succeeded. Physical device voice, signed-in live Firebase/browser and full research planner remain open. See [Phase 3 review](PHASE-3-MEMORY-RESEARCH.md).
+
+### 23 December — Phase 3 local-review refinement
+
+- Baseline `871d6f5`, PR #5. Owner reported memory confirmations/recall appearing as a separate interface and GitHub producing no visible response; Wikipedia produced links.
+- Moved ephemeral private replies into the normal transcript without including them in persistence or model context; memory administration remains in a collapsed Settings section. Source lookups show progress and explicit failure/denial as ordinary chat replies; public adapter recognizes repository commands and URLs, and Wikipedia adds sanitized excerpts.
+- Ran 103 tests, TypeScript/Worker check, production build, compiled simulated UI including success/failure/independent consent; live public GitHub and Wikipedia adapter calls returned results. No production deployment, cloud model, physical mic or owner browser retest.

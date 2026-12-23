@@ -99,3 +99,7 @@ Owner reported fan interference and wants natural spoken interruption. Actual re
 ## 23 December: staged release and Phase 3
 
 Owner approved Phase 2 promotion; main is 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d (PR #4). Physical voice tests and refinements live on feature/phase-2-voice-validation; app voice remains experimental. Current branch feature/phase-3-memory-research adds owner-controlled memory, public-only session context and read-only tool registry with GitHub/Wikipedia references. Review [Phase 3 handoff](PHASE-3-MEMORY-RESEARCH.md) before editing. No merge or deploy of Phase 3.
+
+### Phase 3 owner feedback: keep research and memory conversational
+
+The first local review requested ordinary chat bubbles for memory and a settings-only manager, and reported a silent GitHub lookup. The review branch now includes session-only memory replies in the existing transcript, a collapsed Manage memory section, visible read-only lookup progress and failure responses, and Wikipedia search excerpts. No API keys or Firebase rules changed. See [latest owner retest](PHASE-3-MEMORY-RESEARCH.md#owner-review-refinement--23-december). Broader research planning and real-device voice acceptance remain outstanding. Same PR #5, no merge or deploy.

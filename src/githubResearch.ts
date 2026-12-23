@@ -17,38 +17,40 @@ export function githubResearch(send: typeof fetch = fetch): ReadTool {
       description: "Public GitHub owner/repository",
     },
     match(question) {
-      const q = question
-        .trim()
-        .replace(/^(?:can you |could you |would you )?(?:please )?/i, "");
-      const match = q.match(
-        /^(?:(?:check|inspect|research|look up|look at|tell me about|show me|summari[sz]e) (?:(?:the|my) )?(?:public )?(?:github )?(?:repository |repo )?)?((?:https:\/\/github\.com\/)?[\w-]+\/[\w.-]+)\/?[?!]*$/i,
-      );
-      // An explicit GitHub URL or repository command, not arbitrary code/path text.
-      if (
-        !match ||
-        (!q.includes("github.com/") &&
-          !/\b(?:github|repo|repository)\b/i.test(q))
-      )
-        return null;
-      try {
-        return repoPath(match[1]);
-      } catch {
-        return null;
-      }
+      const q = question.trim()
+        .replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i, "")
+        .replace(/\s+please[?.!]*$/i, "")
+        .replace(/[?!]+$/, "").trim();
+      const direct = /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/?$/i.test(q);
+      const command = /^(?:check|inspect|research|look up|look at|tell me about|show me|summari[sz]e|read|review|open|find)\s+(?:(?:the|my|this|a)\s+)?(?:public\s+)?(?:github\s+)?(?:repository|repo)\b/i.test(q)
+        || /^(?:github\s+(?:repository|repo)\b)/i.test(q)
+        || /^(?:check|inspect|research|look up|look at|tell me about|show me|summari[sz]e|read|review|open|find)\s+(?:this\s+)?https:\/\/github\.com\//i.test(q);
+      if (!direct && !command) return null;
+      const match = q.match(/(?:^|\s)((?:https:\/\/github\.com\/)?[\w-]+\/[\w.-]+)\/?\.?$/i);
+      // Explicit requests missing an owner/repo still receive a local prompt,
+      // never a speculative cloud answer about a repository we didn't read.
+      if (!match) throw Error("Please include the public GitHub owner/repository or repository URL, for example aalphablackk/thealpha-ai.");
+      return repoPath(match[1].replace(/\.$/, ""));
     },
     async execute(input, signal) {
       const path = repoPath(input);
-      const response = await send("https://api.github.com/repos/" + path, {
-        headers: { Accept: "application/vnd.github+json" },
-        credentials: "omit",
-        redirect: "error",
-        signal,
-        cache: "no-store",
-      });
+      let response: Response;
+      try {
+        response = await send("https://api.github.com/repos/" + path, {
+          headers: { Accept: "application/vnd.github+json" },
+          credentials: "omit",
+          redirect: "error",
+          signal,
+          cache: "no-store",
+        });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        throw Error("The browser could not reach GitHub's public API. Check your internet connection or open https://github.com/" + path + " directly.");
+      }
       if (!response.ok)
         throw Error(
           response.status === 404
-            ? "Public repository not found."
+            ? "Repository not found or not public. Private repositories aren't supported yet."
             : response.status === 403 || response.status === 429
               ? "GitHub's public request limit was reached. Try later."
               : "GitHub repository lookup unavailable.",

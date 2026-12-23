@@ -136,7 +136,14 @@ export default function Assistant({
   const consented = useRef(new Set<string>());
   const memory = useMemory(backend, uid);
   const [privateMode, setPrivateMode] = useState(false);
-  const [privateReply, setPrivateReply] = useState("");
+  // Private turns and failed lookups use ordinary chat bubbles, but never enter
+  // saved history or a provider request. Only the Settings panel edits memory.
+  const [sessionTurns, setSessionTurns] = useState<ChatTurn[]>([]);
+  const [researchProgress, setResearchProgress] = useState<ChatTurn | null>(null);
+  function addSessionTurn(q: string, a: string) {
+    const turn = { id: crypto.randomUUID(), q, a: a.slice(0, MAX_ANSWER), createdAt: Date.now() };
+    setSessionTurns(current => recentTurns(current, [turn]));
+  }
   const [publicContext] = useState(createPublicConversation);
   const [publicCallContext] = useState(createPublicConversation);
   const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
@@ -251,7 +258,8 @@ export default function Assistant({
   const followLatest = useRef(true);
   const rememberedTop = useRef(0);
   const [showLatest, setShowLatest] = useState(false);
-  const hasTranscript = !!messages.length || !!partial;
+  const visibleMessages = recentTurns(messages, sessionTurns);
+  const hasTranscript = !!visibleMessages.length || !!partial || !!researchProgress;
   function trackTranscriptScroll() {
     const pane = transcript.current;
     if (!chatHome || !pane) return;
@@ -289,7 +297,7 @@ export default function Assistant({
     previousTranscript.current = pane;
     // An incoming reply must not pull someone away from earlier messages.
     trackTranscriptScroll();
-  }, [messages.length, messages.at(-1)?.id, chatHome, partial?.a, hasTranscript, settings, activities]);
+  }, [visibleMessages.length, visibleMessages.at(-1)?.id, chatHome, partial?.a, researchProgress?.a, hasTranscript, settings, activities]);
   useEffect(() => {
     const pane = transcript.current;
     if (!chatHome || !pane || typeof ResizeObserver === "undefined") return;
@@ -688,7 +696,6 @@ export default function Assistant({
     tip("");
     wait(true);
     setPartial(null);
-    setPrivateReply("");
     let a = "";
     let spokenAnswer: string | undefined;
     let received = "";
@@ -717,51 +724,91 @@ export default function Assistant({
       // Memory commands are explicit and never enter model payloads or saved chat.
       const remembered = memoryIntent(q);
       if (remembered) {
-        if (!memory.enabled || !memory.ready) throw Error("Private memory is disabled or unavailable. Check AI model settings.");
         let reply: string;
-        if (remembered.kind === "save") {
-          const existing = matchingFacts(memory.facts, remembered.name)[0];
-          await memory.save(makeMemory(remembered.name, remembered.value, existing));
-          reply = "Saved to private memory: " + remembered.name;
-        } else {
-          const facts = remembered.kind === "list" ? memory.facts : matchingFacts(memory.facts, remembered.name);
-          reply = facts.length ? facts.map(f => f.name + ": " + f.value).join("\n") : "No matching saved memory yet.";
+        let saved = false;
+        try {
+          if (!memory.enabled || !memory.ready) throw Error("Private memory is disabled or unavailable. Check Settings → Manage memory.");
+          if (remembered.kind === "save") {
+            const existing = matchingFacts(memory.facts, remembered.name)[0];
+            await memory.save(makeMemory(remembered.name, remembered.value, existing));
+            saved = true;
+            reply = "Saved to private memory: " + remembered.name;
+          } else {
+            const facts = remembered.kind === "list" ? memory.facts : matchingFacts(memory.facts, remembered.name);
+            reply = facts.length ? facts.map(f => f.name + ": " + f.value).join("\n\n") : "No matching saved memory yet.";
+          }
+        } catch (error) {
+          reply = (error as Error).message;
         }
         if (!mounted.current) return;
-        setPrivateReply(reply);
+        if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, reply);
         if (draftLatest.current.trim() === original) compose("");
         complete = true;
-        if (callLife.isActive()) say(remembered.kind === "save" ? "I've saved that in private memory." : "I've displayed your private memory for you.", true, true);
+        if (callLife.isActive()) say(saved ? "I've saved that in private memory." : remembered.kind === "save" ? "I couldn't save that. Check Manage memory in Settings." : "Type that question to see your saved facts or check Manage memory in Settings.", true, true);
         return;
       }
       if (/^(?:(?:please|can you|could you|would you)\s+)?(?:remember|forget)\b/i.test(q)) {
         throw Error("For private memory, say Remember my name is …, Remember topic: …, or use the private memory editor in Settings to edit or delete facts.");
       }
-      const tool = localOnly ? null : registry.match(q);
+      // Research requests get a visible lifecycle inside the conversation,
+      // including permission, errors and cancellation. Never silently generate
+      // a model answer pretending that a failed lookup succeeded.
+      let tool: ReturnType<typeof registry.match> = null;
+      if (!localOnly) {
+        try { tool = registry.match(q); }
+        catch (error) {
+          if (!privateVoice) addSessionTurn(q, (error as Error).message);
+          else if (callLife.isActive()) say((error as Error).message, true, true);
+          complete = true;
+          return;
+        }
+      }
       if (tool) {
-        if (!registry.isApproved(tool.id)) {
-          const allowed = await confirmation.ask({
-            title: "Allow " + tool.description.toLowerCase() + "?",
-            description: "Send only " + tool.input + " to " + tool.destination + " for a public read-only lookup. Only use non-sensitive queries. No credentials, memory or conversation history. You can revoke permission in Settings.",
-            confirmLabel: "Allow lookup", focusFallback: settingsButton.current,
-          });
-          if (!allowed || !mounted.current || (beganInCall && !callLife.isActive())) {tip("Lookup not sent.");return;}
-          registry.approve(tool.id);updateTools(n=>n+1);
+        const progress = (a: string) => {
+          if (!privateVoice) setResearchProgress({id: "research-progress", q, a, createdAt: Date.now()});
+        };
+        const reportFailure = (a: string) => {
+          if (!mounted.current) return;
+          if (!privateVoice) addSessionTurn(q, a);
+          else if (callLife.isActive()) say(a, true, true);
+        };
+        try {
+          if (!registry.isApproved(tool.id)) {
+            progress("Waiting for your permission to check " + tool.destination + "…");
+            const allowed = await confirmation.ask({
+              title: "Allow " + tool.description.toLowerCase() + "?",
+              description: "Send only " + tool.input + " to " + tool.destination + " for a public read-only lookup. Only use non-sensitive queries. No credentials, memory or conversation history. You can revoke permission in Settings.",
+              confirmLabel: "Allow lookup", focusFallback: settingsButton.current,
+            });
+            if (!allowed || !mounted.current || (beganInCall && !callLife.isActive())) {
+              reportFailure("Lookup not sent. You can ask again when you're ready.");
+              complete = true;
+              return;
+            }
+            registry.approve(tool.id);updateTools(n=>n+1);
+          }
+          const control = new AbortController();
+          modelRequest.current = control;setCloud(control);
+          progress("Checking " + tool.destination + "…");
+          const evidence = await registry.run(tool.id, tool.input, control.signal);
+          if (control.signal.aborted || !mounted.current) throw Error("Lookup cancelled.");
+          a = formatResearch(evidence);
+          if (!privateVoice) {
+            await append(q, a);
+            if (draftLatest.current.trim() === original) compose("");
+          } else {
+            lastCallAnswer.current = {id:crypto.randomUUID(),a};
+          }
+          complete = true;
+          if (callLife.isActive()) say("I checked the public source and have results with links.",true,privateVoice);
+        } catch (error) {
+          const reason = modelRequest.current?.signal.aborted ? "Lookup cancelled." :
+            (error instanceof Error ? error.message : "The source could not be reached.");
+          reportFailure("I couldn't complete the lookup. " + reason + " No result was verified. Send the question again to retry.");
+          complete = true;
+        } finally {
+          if (mounted.current) setResearchProgress(null);
         }
-        const control = new AbortController();
-        modelRequest.current = control;setCloud(control);
-        tip("Checking " + tool.destination + "…");
-        const evidence = await registry.run(tool.id, tool.input, control.signal);
-        if (control.signal.aborted || !mounted.current) throw Error("Lookup cancelled.");
-        a = formatResearch(evidence);
-        if (!privateVoice) {
-          await append(q, a);
-          if (draftLatest.current.trim() === original) compose("");
-        } else {
-          lastCallAnswer.current = {id:crypto.randomUUID(),a};
-        }
-        complete=true;tip("Read-only lookup completed with source links.");
-        if (callLife.isActive()) say("I checked the public source and have results with links.",true,privateVoice);
         return;
       }
       const today = dateKey(),
@@ -813,10 +860,10 @@ export default function Assistant({
         if (!engine) throw Error("This request stays on your device. Enable an on-device model in Settings, or use private memory commands.");
         a = await engine.ask((memory.enabled && memory.ready ? localMemoryContext(memory.facts, q) : "") + "Current private request: " + q);
         if (!mounted.current) return;
-        setPrivateReply(a);
+        if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, a);
         if (draftLatest.current.trim() === original) compose("");
         complete = true;
-        if (callLife.isActive()) say("I've displayed your private answer.", true, true);
+        if (callLife.isActive()) say(privateVoice && sharing?.kind !== "current" ? "Your private answer is handled locally. Type the question to view it." : "I've displayed your private answer.", true, true);
         return;
       }
       else if (provider) {
@@ -878,7 +925,7 @@ export default function Assistant({
       }
       if (!mounted.current) return;
       if (localOnly) {
-        setPrivateReply(a);
+        if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, a);
         if (draftLatest.current.trim() === original) compose("");
         complete = true;
         if (callLife.isActive()) say("I've handled that locally.",true,true);
@@ -1047,6 +1094,8 @@ export default function Assistant({
     wait(true);
     try {
       await clear();
+      setSessionTurns([]);
+      setResearchProgress(null);
       setPartial(null);
       llm.current?.close();
       llm.current = null;
@@ -1394,7 +1443,7 @@ export default function Assistant({
       if (mounted.current) setWakeInstalling(false);
     }
   }
-  const last = messages.at(-1);
+  const last = visibleMessages.at(-1);
   const callStatus = callStarting
     ? "Connecting microphone"
     : callMuted
@@ -1732,7 +1781,7 @@ export default function Assistant({
           </small>
           <h3>Data & tools</h3>
           <label><input type="checkbox" checked={privateMode} disabled={busy}
-            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();setPrivateReply("");setPartial(null);}}/>
+            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();setPartial(null);}}/>
             Private mode (on-device model only)</label>
           <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
           <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}
@@ -1744,10 +1793,13 @@ export default function Assistant({
               if(accepted&&mounted.current&&!inFlight.current)setAllowPublicCallContext(true);
             }}/> Allow context for non-sensitive cloud calls (this session)</label>
           <small>Off by default. Each call starts with empty cloud context; private calls and local memory stay separate.</small>
+          <details className="memory-settings">
+            <summary>Manage memory ({memory.facts.length} saved)</summary>
           <MemoryPanel memory={memory} disabled={busy} confirmDelete={(fact,trigger)=>confirmation.ask({
             title:"Delete this memory?",description:"Remove "+fact.name+" from your saved memory. This does not delete any separately saved notes or chat history.",
             confirmLabel:"Delete memory",destructive:true,focusFallback:settingsButton.current,
           },trigger)}/>
+          </details>
           <h3>Read-only tools</h3>
           <div data-tool-version={toolVersion}>{registry.manifests().map(tool=><div key={tool.id} className="row">
             <div><strong>{tool.description}</strong><small>{tool.destination} · {registry.isApproved(tool.id)?"Allowed this session":"Ask before use"}</small></div>
@@ -1893,7 +1945,7 @@ export default function Assistant({
       )}
       {chatHome && activities && <ActivityPanel items={items} current={activityNow} history={historyStatus} close={() => setActivities(false)}/>}
       {!settings && !activities &&
-        (last || partial ? (
+        (last || partial || researchProgress ? (
           <div
             className="answers"
             ref={transcript}
@@ -1904,9 +1956,9 @@ export default function Assistant({
             aria-live="polite"
           >
             {(chatHome
-              ? messages
+              ? visibleMessages
               : history
-                ? messages.slice().reverse()
+                ? visibleMessages.slice().reverse()
                 : last
                   ? [last]
                   : []
@@ -1914,6 +1966,9 @@ export default function Assistant({
               <section key={m.id}>
                 <b className="user-message">{m.q}</b>
                 <MarkdownReply text={m.a} />
+                {sessionTurns.some(turn => turn.id === m.id) ? (
+                  <small className="session-turn-note">Only in this session · not saved to chat history</small>
+                ) : <>
                 <button
                   className="link"
                   disabled={busy}
@@ -1938,8 +1993,15 @@ export default function Assistant({
                 >
                   Save as note
                 </button>
+                </>}
               </section>
             ))}
+            {researchProgress && (
+              <section className="research-progress" role="status" aria-label="Research progress">
+                <b className="user-message">{researchProgress.q}</b>
+                <MarkdownReply text={researchProgress.a} />
+              </section>
+            )}
             {partial && (
               <section
                 className="streaming-reply"
@@ -1985,10 +2047,6 @@ export default function Assistant({
           </button>
         </div>
       )}
-      {privateReply && !settings && !activities && <section className="private-result" role="status" aria-label="Private local result">
-        <div className="row"><strong>Private result · not saved to chat</strong><button type="button" className="icon-control" aria-label="Close private result" onClick={()=>setPrivateReply("")}><X/></button></div>
-        <p>{privateReply}</p>
-      </section>}
       {privateMode && !settings && <small className="private-mode-indicator">Private mode · cloud and research disabled</small>}
       <form
         className="ask"
