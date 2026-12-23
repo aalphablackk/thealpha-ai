@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   Volume2,
   Mic,
@@ -9,6 +9,13 @@ import {
   X,
   History,
   Trash2,
+  Phone,
+  PhoneOff,
+  MicOff,
+  AudioLines,
+  Activity,
+  MessageSquare,
+  ArrowDown,
 } from "lucide-react";
 import {
   careerIntent,
@@ -17,9 +24,35 @@ import {
   type Intent,
 } from "./conversation";
 import Core from "./Core";
+import ActivityPanel from "./ActivityPanel";
+import MarkdownReply from "./MarkdownReply";
+import {isNearLatest, latestScrollTop} from "./conversationScroll";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
-import { createVoiceTurn, type Recognition } from "./voiceTurn";
+import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
+import {acquireProcessedInput,supportsRecognitionTrack,voiceInputError} from "./voiceInput";
+import { createCallLifecycle } from "./callLifecycle";
+import {
+  callShareIntent,
+  isEndCallIntent,
+  retainCallTurn,
+} from "./callConversation";
+import { preferredVoice } from "./voicePreference";
+import { resolveProvider, needsDetailedAnswer } from "./providerPreference";
+import { continuationMessages, mergeContinuation, type PartialReply } from "./continuation";
+import { MAX_ANSWER } from "./chatHistory";
+import { requestWithFallback } from "./providerFallback";
+import { createInterruptionSession } from "./voiceActivity";
+import { recentTurns, type ChatTurn } from "./chatHistory";
+import { useConfirmation } from "./useConfirmation";
+import { speechChunks, markdownSpeechText } from "./speechChunks";
+import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, type RecognitionConstructor } from "./wakeWord";
+import {
+  askProvider,
+  getProviders,
+  modelHistory,
+  type ProviderOption,
+} from "./modelClient";
 import { createTimerAlert } from "./timerAlert";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
@@ -35,8 +68,8 @@ import {
   kinds,
 } from "./model";
 type Win = Window & {
-  SpeechRecognition?: new () => Recognition;
-  webkitSpeechRecognition?: new () => Recognition;
+  SpeechRecognition?: RecognitionConstructor;
+  webkitSpeechRecognition?: RecognitionConstructor;
 };
 export default function Assistant({
   backend,
@@ -61,6 +94,17 @@ export default function Assistant({
   careerReply: (intent: Intent) => Promise<string>;
   newItem: (i: Item) => void;
 }) {
+  const confirmation = useConfirmation();
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const startCallButton = useRef<HTMLButtonElement>(null);
+  const callSurface = useRef<HTMLElement>(null);
+  const previousCall = useRef(false);
+  const draftLatest = useRef(draft);
+  draftLatest.current = draft;
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceURI, setVoiceURI] = useState(
+    () => localStorage.getItem("voice." + uid) ?? "",
+  );
   const [busy, wait] = useState(false),
     [mic, listen] = useState(false),
     [mode, setMode] = useState<Mode>(() => {
@@ -72,9 +116,174 @@ export default function Assistant({
     [settings, show] = useState(false),
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
-  const { messages, status: historyStatus, append, clear } = useChatHistory(backend, uid);
+  const [activities, setActivities] = useState(false);
+  const [providers, setProviders] = useState<ProviderOption[]>([]);
+  const [providerStatus, setProviderStatus] = useState(
+    "Checking configured providers…",
+  );
+  const [providerChoice, setProviderChoice] = useState(() => localStorage.getItem("provider." + uid) ?? "auto");
+  const [routingMode,setRoutingMode] = useState(() => localStorage.getItem("routing."+uid)==="priority"?"priority":"smart");
+  const provider = resolveProvider(providerChoice, providers);
+  const fallbackIds = providers.map(p=>p.id);
+  const providerName = (id:string) => providers.find(p => p.id === id)?.name ?? id;
+  const fallbackNames = fallbackIds.map(providerName).join(", ");
+  const consented = useRef(new Set<string>());
+  const [fallbackEnabled, setFallbackEnabled] = useState(false);
+  function selectProvider(choice: string) {
+    setProviderChoice(choice);
+    localStorage.setItem("provider." + uid, choice);
+  }
+  async function approveProvider(id:string, trigger?: HTMLElement) {
+    const selected = providers.find(p => p.id === id);
+    return confirmation.ask({
+      title: "Connect " + (selected?.name ?? "cloud provider") + "?",
+      description: "Your question and up to six recent conversation turns (including private voice-call context during an active call) will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. No other provider is used without confirmation."
+        + (id === "cloudflare" ? " Confirm your account remains on Workers Free; Alpha cannot verify your plan." : id === "openrouter" ? " Only free routes are allowed. The router may send content to an upstream model provider under its privacy terms." : ""),
+      confirmLabel: "Connect provider",
+      focusFallback: settingsButton.current,
+    }, trigger);
+  }
+  const [cloud, setCloud] = useState<AbortController | null>(null);
+  const [partial, setPartial] = useState<PartialReply | null>(null);
+  const [call, setCall] = useState(false);
+  const [callMuted, setCallMuted] = useState(false);
+  const [typingPaused, setTypingPaused] = useState(false);
+  const typingPause = useRef(false);
+  const [handsFree, setHandsFree] = useState(false);
+  const [callStarting, setCallStarting] = useState(false);
+  const [bargeStatus, setBargeStatus] = useState("");
+  const [filteredInput,setFilteredInput] = useState(()=>localStorage.getItem("noise-reduction."+uid)!=="off");
+  const [inputStatus,setInputStatus] = useState("");
+  const [inputLevel,setInputLevel] = useState<number|null>(null);
+  const voiceInputControl=useRef<AbortController|null>(null);
+  const [bargeLevel, setBargeLevel] = useState<{
+    rms: number;
+    threshold: number;
+  } | null>(null);
+  const bargeControl = useRef<AbortController | null>(null);
+  const setupControl = useRef<AbortController | null>(null);
+  const bargeSession = useRef<ReturnType<
+    typeof createInterruptionSession
+  > | null>(null);
+  const bargeTask = useRef<Promise<boolean> | null>(null);
+  const callTurns = useRef<ChatTurn[]>([]);
+  const sharedCallTurns = useRef(new Set<string>());
+  const lastCallAnswer = useRef<{ id: string; a: string } | null>(null);
+  const currentQuestion = useRef("");
+  const keepCallAfterCancel = useRef(false);
+  const interruptedQuestion = useRef("");
+  const [wake, setWake] = useState(false);
+  const [wakeStatus, setWakeStatus] = useState("");
+  const [wakePack, setWakePack] = useState<WakeLanguage | undefined>();
+  const [wakeInstalling, setWakeInstalling] = useState(false);
+  const speechGeneration = useRef(0);
+  const modelRequest = useRef<AbortController | null>(null);
+  const restartAfterInterrupt = useRef(false);
+  const wakeRequest = useRef<AbortController | null>(null);
+  const localCall = useRef<WakeLanguage | undefined>(undefined);
+  const listenLatest = useRef<() => void>(() => {});
+  const callLifeRef = useRef<ReturnType<typeof createCallLifecycle> | null>(
+    null,
+  );
+  if (!callLifeRef.current)
+    callLifeRef.current = createCallLifecycle(
+      () => listenLatest.current(),
+      (active) => {
+        setCall(active);
+        if (!active) {
+          callTurns.current = [];
+          sharedCallTurns.current.clear();
+          lastCallAnswer.current = null;
+          interruptedQuestion.current = "";
+          typingPause.current = false;
+          setTypingPaused(false);
+          setHandsFree(false);
+          setCallStarting(false);
+          setBargeStatus("");
+          setBargeLevel(null);
+          setupControl.current?.abort();
+          setupControl.current = null;
+          bargeControl.current?.abort();
+          bargeControl.current = null;
+          bargeTask.current = null;
+          bargeSession.current?.close();
+          bargeSession.current = null;
+        }
+      },
+    );
+  const callLife = callLifeRef.current;
+  useEffect(() => {
+    if (call && !previousCall.current) callSurface.current?.focus();
+    else if (
+      !call &&
+      previousCall.current &&
+      document.activeElement === document.body
+    )
+      startCallButton.current?.focus();
+    previousCall.current = call;
+  }, [call]);
+  const {
+    messages,
+    status: historyStatus,
+    append,
+    clear,
+  } = useChatHistory(backend, uid);
   const transcript = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (chatHome && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight; }, [messages.length, messages.at(-1)?.id, chatHome]);
+  const previousTranscript = useRef<HTMLDivElement | null>(null);
+  const followLatest = useRef(true);
+  const rememberedTop = useRef(0);
+  const [showLatest, setShowLatest] = useState(false);
+  const hasTranscript = !!messages.length || !!partial;
+  function trackTranscriptScroll() {
+    const pane = transcript.current;
+    if (!chatHome || !pane) return;
+    rememberedTop.current = pane.scrollTop;
+    followLatest.current = isNearLatest(pane);
+    setShowLatest(!followLatest.current);
+  }
+  function jumpToLatest() {
+    const pane = transcript.current;
+    if (!pane) return;
+    followLatest.current = true;
+    // Instant jump avoids motion and guarantees the newest streamed text
+    // remains pinned even while the model is writing.
+    pane.focus({preventScroll:true});
+    pane.scrollTop = latestScrollTop(pane);
+    rememberedTop.current = pane.scrollTop;
+    setShowLatest(false);
+  }
+  useLayoutEffect(() => {
+    if (!chatHome || !hasTranscript) {
+      followLatest.current = true;
+      rememberedTop.current = 0;
+      previousTranscript.current = null;
+      setShowLatest(false);
+      return;
+    }
+    const pane = transcript.current;
+    if (!pane) {
+      // Settings and Activities temporarily replace the message pane.
+      previousTranscript.current = null;
+      return;
+    }
+    if (followLatest.current) pane.scrollTop = latestScrollTop(pane);
+    else if (previousTranscript.current !== pane) pane.scrollTop = rememberedTop.current;
+    previousTranscript.current = pane;
+    // An incoming reply must not pull someone away from earlier messages.
+    trackTranscriptScroll();
+  }, [messages.length, messages.at(-1)?.id, chatHome, partial?.a, hasTranscript, settings, activities]);
+  useEffect(() => {
+    const pane = transcript.current;
+    if (!chatHome || !pane || typeof ResizeObserver === "undefined") return;
+    // Composer growth, call controls or a resized window can change the
+    // viewport height. Follow only if the reader was already near the end.
+    const observer = new ResizeObserver(() => {
+      if (followLatest.current) pane.scrollTop = latestScrollTop(pane);
+      if (transcript.current === pane) trackTranscriptScroll();
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [chatHome, hasTranscript, settings, activities]);
   const [now, time] = useState(Date.now()),
     [end, setEnd] = useState(() =>
       Number(localStorage.getItem("timer." + uid) || 0),
@@ -88,13 +297,74 @@ export default function Assistant({
     inFlight = useRef(false),
     llm = useRef<Engine | null>(null),
     mounted = useRef(true);
-  function stop() {
+  function stopWake() {
+    const current = wakeRequest.current;
+    wakeRequest.current = null;
+    current?.abort();
+    setWake(false);
+    if (current) setWakeStatus("Wake detection is off. Enable it again when ready.");
+  }
+  function stopBarge() {
+    bargeControl.current?.abort();
+    bargeControl.current = null;
+    bargeTask.current = null;
+    setBargeLevel(null);
+  }
+  function disableHandsFree(message: string) {
+    stopBarge();
+    setupControl.current?.abort();
+    setupControl.current = null;
+    bargeSession.current?.close();
+    bargeSession.current = null;
+    setHandsFree(false);
+    setCallStarting(false);
+    setBargeStatus(message);
+  }
+  function stopVoiceInput() {
+    const control=voiceInputControl.current;
+    voiceInputControl.current=null;
+    control?.abort();
+    const turn=voiceTurn.current;
+    voiceTurn.current=null;
+    turn?.cancel();
+    setInputLevel(null);
+    setInputStatus("");
+    listen(false);
+  }
+  function stop(preserveDetector = false) {
+    if (!preserveDetector) stopBarge();
+    speechGeneration.current++;
     window.speechSynthesis?.cancel();
     speaking(false);
-    const turn = voiceTurn.current;
-    voiceTurn.current = null;
-    turn?.cancel();
-    listen(false);
+    stopVoiceInput();
+  }
+  function endCall(message = "Call ended. Your microphone is off.") {
+    callLife.end();
+    setCallMuted(false);
+    interruptedQuestion.current = "";
+    restartAfterInterrupt.current = false;
+    keepCallAfterCancel.current = false;
+    stopWake();
+    stop();
+    modelRequest.current?.abort();
+    tip(message);
+  }
+  async function refreshProviders() {
+    setProviderStatus("Checking configured providers…");
+    try {
+      const next = await getProviders(backend);
+      if (!mounted.current) return;
+      setProviders(next);
+      consented.current.clear();
+      setFallbackEnabled(false);
+      setProviderStatus(
+        next.length
+          ? "Automatic can use Gemini for detailed prompts and Groq for quick conversation. Confirm each cloud provider before use."
+          : "No cloud provider configured. Local models and commands still work.",
+      );
+    } catch (e) {
+      if (mounted.current) setProviderStatus((e as Error).message);
+    }
   }
   function dismissAlarm() {
     timerAlert.current.stop();
@@ -102,39 +372,215 @@ export default function Assistant({
     setAlarmSound(false);
     tip("Timer alarm stopped.");
   }
-  function say(answer: string) {
-    stop();
+  function say(answer: string, followUp = false, privateVoice = false) {
+    stop(followUp && !!bargeControl.current);
+    const generation = speechGeneration.current;
     if (
       !window.speechSynthesis ||
       typeof SpeechSynthesisUtterance === "undefined"
     ) {
       tip("Speech is unavailable on this device.");
+      if (followUp) callLife.end();
       return;
     }
-    const u = new SpeechSynthesisUtterance(answer.slice(0, 1200));
-    u.onend = () => speaking(false);
-    u.onerror = (e) => {
-      speaking(false);
-      if (e.error !== "canceled" && e.error !== "interrupted")
-        tip("Speech unavailable. Your answer is shown in text.");
-    };
-    speaking(true);
-    try {
-      speechSynthesis.speak(u);
-    } catch {
-      speaking(false);
-      tip("Use the text reply. Speech could not start.");
+    const chunks = speechChunks(markdownSpeechText(answer));
+    let index = 0;
+    function speakNext() {
+      if (generation !== speechGeneration.current || !mounted.current) return;
+      if (index === chunks.length) {
+        speaking(false);
+        if (followUp) callLife.next();
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(chunks[index++]);
+      const voice = preferredVoice(voices, voiceURI);
+      if (voice) {
+        u.voice = voice;
+        u.lang = voice.lang;
+      }
+      u.onend = speakNext;
+      u.onerror = (e) => {
+        if (generation !== speechGeneration.current) return;
+        speaking(false);
+        if (followUp) callLife.end();
+        if (e.error !== "canceled" && e.error !== "interrupted")
+          tip(
+            privateVoice
+              ? "Speech unavailable. Your private call ended; type your question to request a written answer."
+              : "Speech unavailable. Your answer is shown in text.",
+          );
+      };
+      try {
+        window.speechSynthesis.speak(u);
+      } catch {
+        speaking(false);
+        if (followUp) callLife.end();
+        tip(
+          privateVoice
+            ? "Speech could not start. Type your question to request a written answer."
+            : "Use the text reply. Speech could not start.",
+        );
+      }
     }
+    speaking(true);
+    // In a call, arm the microphone before starting playback to avoid a blind
+    // first portion of the reply. A slow/denied detector never blocks speech forever.
+    if (followUp && handsFree && !typingPause.current && !callMuted)
+      void ensureBarge().then(() => speakNext());
+    else speakNext();
   }
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof synth.getVoices !== "function") return;
+    const refresh = () => setVoices(synth.getVoices());
+    refresh();
+    if (typeof synth.addEventListener === "function")
+      synth.addEventListener("voiceschanged", refresh);
+    return () => {
+      if (typeof synth.removeEventListener === "function")
+        synth.removeEventListener("voiceschanged", refresh);
+    };
+  }, []);
+  const interruptLatest = useRef<() => void>(() => {});
+  function ensureBarge(): Promise<boolean> {
+    if (
+      !callLife.isActive() ||
+      !bargeSession.current ||
+      !handsFree ||
+      callMuted ||
+      typingPause.current ||
+      document.hidden
+    )
+      return Promise.resolve(false);
+    if (bargeTask.current) return bargeTask.current;
+    const session = bargeSession.current;
+    const control = new AbortController();
+    bargeControl.current = control;
+    setBargeStatus("Arming local interruption microphone and measuring background noise…");
+    let lastMeter = 0;
+    // Camera/audio permission latency should not hold the assistant's reply.
+    const task = new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => {
+        if (bargeControl.current === control) {
+          disableHandsFree(
+            "Interruption microphone took too long. Manual interrupt is available.",
+          );
+        }
+        resolve(false);
+      }, 1500);
+      control.signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timeout);
+          resolve(false);
+        },
+        { once: true },
+      );
+      void session
+        .listen(
+          control.signal,
+          () => {
+            if (
+              control.signal.aborted ||
+              bargeControl.current !== control ||
+              !callLife.isActive() ||
+              document.hidden ||
+              typingPause.current
+            )
+              return;
+            stopBarge();
+            setBargeStatus("Interruption heard. Listening to your next words…");
+            interruptLatest.current();
+          },
+          (rms, threshold) => {
+            const now = performance.now();
+            if (bargeControl.current === control && now - lastMeter >= 220) {
+              lastMeter = now;
+              setBargeLevel({ rms, threshold });
+            }
+          },
+        )
+        .then(() => {
+          clearTimeout(timeout);
+          if (control.signal.aborted || bargeControl.current !== control) {
+            resolve(false);
+            return;
+          }
+          setBargeStatus("Hands-free listening · speak to interrupt.");
+          resolve(true);
+        })
+        .catch((error) => {
+          clearTimeout(timeout);
+          if (!control.signal.aborted && bargeControl.current === control)
+            disableHandsFree(
+              (error as Error).message + " Manual interrupt is available.",
+            );
+          resolve(false);
+        });
+    });
+    bargeTask.current = task;
+    return task;
+  }
+  useEffect(() => {
+    if (
+      call &&
+      handsFree &&
+      !callMuted &&
+      !typingPaused &&
+      !callStarting &&
+      !draft.trim() &&
+      (talk || cloud)
+    ) {
+      void ensureBarge();
+    } else {
+      stopBarge();
+      if (call && handsFree && !callStarting)
+        setBargeStatus(
+          callMuted || typingPaused
+            ? "Interruption microphone paused."
+            : "Hands-free ready for Alpha’s next reply.",
+        );
+    }
+  }, [
+    call,
+    handsFree,
+    callMuted,
+    typingPaused,
+    callStarting,
+    draft,
+    talk,
+    cloud,
+  ]);
+  useEffect(() => {
+    mounted.current = true;
+    void refreshProviders();
+    const hidden = () => {
+      if (
+        document.hidden &&
+        (callLife.isActive() || wakeRequest.current || voiceTurn.current || voiceInputControl.current)
+      )
+        {
+          const wasWake = !!wakeRequest.current;
+          endCall("Call ended because this page is no longer visible.");
+          if (wasWake) setWakeStatus("Wake detection stopped because the page is no longer visible. Enable it again when ready.");
+        }
+    };
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
       mounted.current = false;
+      callLife.end();
+      stopWake();
       stop();
+      modelRequest.current?.abort();
       llm.current?.close();
       timerAlert.current.close();
-    },
-    [],
-  );
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
+  // Leaving the conversation must not leave the microphone open in a workspace.
+  useEffect(() => {
+    if (!chatHome && (callLife.isActive() || wakeRequest.current || voiceInputControl.current)) endCall();
+  }, [chatHome]);
   useEffect(() => {
     localStorage.setItem("timer." + uid, String(end));
     if (!end) return;
@@ -162,6 +608,7 @@ export default function Assistant({
     };
   }, [end, alarm]);
   async function enable(native: boolean) {
+    stopWake();
     wait(true);
     tip("Preparing model…");
     try {
@@ -172,6 +619,9 @@ export default function Assistant({
       }
       llm.current = e;
       setEngine(e);
+      consented.current.clear();
+      setFallbackEnabled(false);
+      selectProvider("");
       show(false);
       tip("On-device AI is ready.");
     } catch (err) {
@@ -181,19 +631,65 @@ export default function Assistant({
     }
   }
   async function ask(value: string, spoken = false) {
-    const q = value.trim();
-    if (!q || busy || inFlight.current) return;
+    const original = value.trim();
+    if (!original || busy || inFlight.current) return;
+    if (callStarting) {
+      tip("Wait for call microphone setup, or end the call.");
+      return;
+    }
+    stopWake();
+    setActivities(false);
+    const beganInCall = callLife.isActive();
+    const privateVoice = beganInCall && spoken;
+    if (beganInCall && isEndCallIntent(original)) {
+      endCall();
+      if (!privateVoice && draftLatest.current.trim() === original) compose("");
+      return;
+    }
+    const sharing = beganInCall ? callShareIntent(original) : null;
+    const q = sharing?.kind === "current" ? sharing.question : original;
+    if (!privateVoice && beganInCall && typingPause.current) {
+      typingPause.current = false;
+      setTypingPaused(false);
+      if (!callMuted) callLife.resume(false);
+    }
     if (hasKey(q)) {
+      if (beganInCall) callLife.end();
       tip("Remove credentials before asking.");
       return;
     }
     timerAlert.current.prime();
     inFlight.current = true;
+    currentQuestion.current = q;
     stop();
     tip("");
     wait(true);
+    setPartial(null);
     let a = "";
+    let spokenAnswer: string | undefined;
+    let received = "";
+    let receivedProvider = "";
+    let preservePartial = false;
+    let complete = false;
     try {
+      if (sharing?.kind === "last") {
+        const last = lastCallAnswer.current;
+        let reply = "There isn't a private spoken answer to share yet.";
+        if (last) {
+          if (sharedCallTurns.current.has(last.id))
+            reply = "That answer is already in your chat.";
+          else {
+            await append("Shared from voice call", last.a);
+            sharedCallTurns.current.add(last.id);
+            reply = "I’ve added that answer to the chat.";
+          }
+        }
+        complete = true;
+        if (!privateVoice && draftLatest.current.trim() === original)
+          compose("");
+        if (callLife.isActive()) say(reply, true, true);
+        return;
+      }
       const today = dateKey(),
         tasks = ordered(items.filter((i) => i.area === 0 && i.date === today));
       const result = command(
@@ -202,6 +698,7 @@ export default function Assistant({
         end,
         new Date(),
         alarm,
+        { modelName: provider ? providers.find(p => p.id === provider)?.name : engine ? "On-device AI" : undefined },
       );
       const add = q.match(
         /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
@@ -234,11 +731,63 @@ export default function Assistant({
           );
           if (updates.length) await write(updates);
         }
-        a = result.answer;
+        a = result.answer.trim();
+        spokenAnswer = result.speechAnswer;
       } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
         a = summary(items, area, today);
-      else if (engine) {
-        const previous = messages
+      else if (provider) {
+        const detailed = providerChoice==="auto" && routingMode==="smart" && needsDetailedAnswer(q);
+        const selected = resolveProvider(providerChoice,providers,detailed);
+        if (!consented.current.has(selected)) {
+          if (!await approveProvider(selected) || !mounted.current || (beganInCall && !callLife.isActive())) {
+            tip("Cloud request not sent.");
+            return;
+          }
+          consented.current.add(selected);
+        }
+        const request = new AbortController();
+        modelRequest.current = request;
+        setCloud(request);
+        if (!privateVoice) setPartial({ q, a: "",provider:selected });
+        const interrupted = interruptedQuestion.current;
+        const history = beganInCall
+          ? recentTurns(messages, callTurns.current)
+          : messages;
+        const context = interrupted
+          ? [
+              ...history,
+              {
+                id: "interrupted",
+                q: interrupted,
+                a: "[Previous reply interrupted before completion.]",
+                createdAt: Date.now(),
+              },
+            ]
+          : history;
+        const payload = modelHistory(context, q);
+        const result = await requestWithFallback({
+          automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: selected, detailed,
+          configured: providers, consented: consented.current, signal: request.signal,
+          ask: (id, onText) => {
+            receivedProvider=id;
+            return askProvider(backend,id,payload,onText,request.signal);
+          },
+          onText: (text) => {
+            if (!privateVoice && mounted.current && !request.signal.aborted) {
+              received = text;
+              setPartial({ q, a: text, provider:receivedProvider });
+            }
+          },
+          onFallback: (previous, next) => tip(providerName(previous) + " temporarily unavailable. Trying approved " + providerName(next) + "…"),
+        });
+        a = result.answer.trim();
+        if (mounted.current) tip("Reply from " + providerName(result.provider) + (result.usedFallback ? " (automatic fallback)." : detailed ? " (automatic detailed routing)." : "."));
+        if (request.signal.aborted || !mounted.current)
+          throw Error("Reply cancelled.");
+      } else if (engine) {
+        const previous = (
+          beganInCall ? recentTurns(messages, callTurns.current) : messages
+        )
           .slice(-2)
           .map((m) => m.q + "\n" + m.a)
           .join("\n")
@@ -250,38 +799,181 @@ export default function Assistant({
         );
       } else {
         show(true);
-        tip("Enable a free local model for this question, then send it again.");
+        callLife.end();
+        tip(
+          "Choose a configured cloud provider or enable an on-device model, then send again.",
+        );
         return;
       }
+      if (!mounted.current) return;
       if (intent && window.matchMedia?.("(max-width: 850px)").matches) {
         document
           .querySelector("#assistant")
           ?.scrollIntoView({ block: "start" });
       }
-      await append(q, a);
-      compose("");
+      if (privateVoice) {
+        if (callLife.isActive()) {
+          const id = crypto.randomUUID();
+          callTurns.current = retainCallTurn(
+            callTurns.current,
+            q,
+            a,
+            id,
+            Date.now(),
+          );
+          lastCallAnswer.current = { id, a: a.slice(0, 24000) };
+          if (sharing?.kind === "current") {
+            await append("Shared from voice call", a);
+            sharedCallTurns.current.add(id);
+          }
+        }
+      } else {
+        await append(
+          beganInCall && sharing?.kind === "current" ? original : q,
+          a,
+        );
+        if (beganInCall && callLife.isActive()) {
+          const id = crypto.randomUUID();
+          lastCallAnswer.current = { id, a: a.slice(0, 24000) };
+          sharedCallTurns.current.add(id);
+        }
+        if (draftLatest.current.trim() === original) compose("");
+      }
       expand(false);
       spokenDraft.current = "";
-      if (mounted.current && shouldSpeak(mode, spoken)) say(a);
+      complete = true;
+      interruptedQuestion.current = "";
+      if (
+        mounted.current &&
+        (callLife.isActive() || (!beganInCall && shouldSpeak(mode, spoken)))
+      )
+        say(spokenAnswer || a, callLife.isActive(), privateVoice);
       show(false);
     } catch (e) {
-      tip((e as Error).message);
+      // Failed public replies remain visible, but never become completed/saved turns.
+      preservePartial = !!received.trim() && !privateVoice && !modelRequest.current?.signal.aborted;
+      if (mounted.current && preservePartial) setPartial({ q, a: received, provider:receivedProvider, failed: true });
+      if (mounted.current)
+        tip(
+          modelRequest.current?.signal.aborted
+            ? privateVoice
+              ? "Spoken reply cancelled."
+              : "Reply cancelled. Your draft is available."
+            : (e as Error).message,
+        );
+      if (!restartAfterInterrupt.current && !keepCallAfterCancel.current)
+        callLife.end();
     } finally {
+      modelRequest.current = null;
+      currentQuestion.current = "";
       inFlight.current = false;
-      wait(false);
+      if (mounted.current) {
+        setCloud(null);
+        if (!preservePartial) setPartial(null);
+        wait(false);
+        if (restartAfterInterrupt.current) {
+          restartAfterInterrupt.current = false;
+          if (callLife.isActive()) callLife.next(85);
+        } else if (keepCallAfterCancel.current) {
+          keepCallAfterCancel.current = false;
+        } else if (!complete && beganInCall) callLife.end();
+      }
+    }
+  }
+  function continuationProvider(previous:PartialReply) {
+    return providerChoice==="auto" && previous.provider && providers.some(p=>p.id===previous.provider)
+      ? previous.provider : provider;
+  }
+  async function continueReply(previous:PartialReply) {
+    if (!previous.failed || busy || inFlight.current) return;
+    const target=continuationProvider(previous);
+    if (!target) { tip("Choose a cloud provider in AI model settings to continue."); return; }
+    let payload;
+    try { payload=continuationMessages(previous.q,previous.a); }
+    catch(error) { tip((error as Error).message);return; }
+    inFlight.current=true;
+    wait(true);
+    let combined=previous.a;
+    let latestProvider=previous.provider;
+    let completed=false;
+    try {
+      if (callLife.isActive()) endCall();
+      stopWake();
+      stop();
+      // Even a previously approved provider needs explicit cross-provider
+      // consent for the failed answer's text and original question.
+      if (target!==previous.provider || !consented.current.has(target)) {
+        const allowed=await confirmation.ask({
+          title:"Continue with "+providerName(target)+"?",
+          description:"Alpha will send your original question and up to 3,200 characters of the unfinished answer to "+providerName(target)+". The provider may have different data and billing terms. No other provider will receive this continuation. Confirm that your selected account remains free-only.",
+          confirmLabel:"Continue response",focusFallback:settingsButton.current,
+        });
+        if(!allowed||!mounted.current)return;
+        consented.current.add(target);
+      }
+      const control=new AbortController();
+      currentQuestion.current=previous.q;
+      modelRequest.current=control;
+      setCloud(control);
+      setPartial({...previous,failed:false});
+      tip("Continuing with "+providerName(target)+"…");
+      const answer=await askProvider(backend,target,payload,raw=>{
+        if(control.signal.aborted||!mounted.current)return;
+        combined=mergeContinuation(previous.a,raw,true);
+        if(combined!==previous.a)latestProvider=target;
+        setPartial({...previous,a:combined,provider:latestProvider,failed:false});
+      },control.signal);
+      if(control.signal.aborted||!mounted.current)throw Error("Continuation cancelled.");
+      combined=mergeContinuation(previous.a,answer);
+      if(combined===previous.a)throw Error("The model repeated the previous text. Try again or choose a different approved provider.");
+      await append(previous.q,combined);
+      completed=true;
+      if(draftLatest.current.trim()===previous.q)compose("");
+      tip("Response completed by "+providerName(target)+".");
+    } catch(error) {
+      if(mounted.current)tip(modelRequest.current?.signal.aborted
+        ? "Continuation cancelled. Your incomplete answer is still here."
+        : (error as Error).message);
+    } finally {
+      modelRequest.current=null;
+      currentQuestion.current="";
+      inFlight.current=false;
+      if(mounted.current) {
+        setCloud(null);wait(false);
+        setPartial(completed?null:{...previous,a:combined,provider:latestProvider,failed:true});
+      }
     }
   }
   const askLatest = useRef(ask);
   askLatest.current = ask;
-  async function clearChat() {
-    if (busy || !window.confirm("Clear all saved conversation history?")) return;
-    stop();
+  async function clearChat(trigger?: HTMLElement) {
+    if (busy || inFlight.current) return;
+    // Do not let a pending voice response submit underneath a confirmation.
+    if (callLife.isActive() || wakeRequest.current || voiceTurn.current || voiceInputControl.current || talk)
+      endCall();
+    const accepted = await confirmation.ask(
+      {
+        title: "Clear conversation history?",
+        description:
+          "Your saved conversation turns will be deleted and the loaded AI model disconnected. Any notes or workspace records you saved separately will remain.",
+        confirmLabel: "Clear history",
+        destructive: true,
+        focusFallback: settingsButton.current,
+      },
+      trigger,
+    );
+    if (!accepted || !mounted.current || inFlight.current) return;
+
     wait(true);
     try {
       await clear();
+      setPartial(null);
       llm.current?.close();
       llm.current = null;
       setEngine(null);
+      selectProvider("");
+      consented.current.clear();
+      setFallbackEnabled(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
     } catch (err) {
@@ -290,114 +982,727 @@ export default function Assistant({
       wait(false);
     }
   }
-  function toggle() {
-    if (mic) {
-      stop();
-      tip("Voice input stopped. You can edit or send the draft.");
+  async function startListening() {
+    if (busy || inFlight.current || document.hidden || voiceTurn.current || voiceInputControl.current)
       return;
-    }
-    if (busy || inFlight.current) return;
-    if (talk) stop(); // Allow a new microphone turn to interrupt spoken playback.
-    const w = window as Win;
-    const R = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!R) {
-      tip("Speech input unavailable. Type below instead.");
-      return;
-    }
+    stopBarge();
+    const w=window as Win;
+    const R=w.SpeechRecognition || w.webkitSpeechRecognition;
+    if(!R){callLife.end();tip("Speech input unavailable. Type below instead.");return;}
+    const privateTurn=callLife.isActive();
+    const control=new AbortController();
+    voiceInputControl.current=control;
+    listen(true);
     timerAlert.current.prime();
+    setInputLevel(null);
+    const setupTimeout=setTimeout(()=>{
+      if(voiceInputControl.current===control){
+        stopVoiceInput();callLife.end();tip("Microphone permission or setup took too long. Check browser permissions and try again.");
+      }
+    },15000);
+    control.signal.addEventListener("abort",()=>clearTimeout(setupTimeout),{once:true});
+    let capture:Awaited<ReturnType<typeof acquireProcessedInput>>=null;
+    let status="Browser default microphone. Noise suppression is not confirmed; try a headset or Windows microphone settings.";
     try {
-      const turn = createVoiceTurn(new R(), {
-        draft(text) {
-          spokenDraft.current = text;
-          compose(text);
+      if(filteredInput && supportsRecognitionTrack(navigator.userAgent) && typeof navigator.mediaDevices?.getUserMedia==="function"){
+        setInputStatus("Preparing noise-reduced microphone…");
+        try {
+          capture=await acquireProcessedInput(control.signal,rms=>{
+            if(voiceInputControl.current===control&&!control.signal.aborted)setInputLevel(rms);
+          });
+          if(capture)status=capture.description;
+        } catch(error) {
+          // A denied or missing mic is not a reason to retry a different mic.
+          const name=(error as Error).name;
+          if(name==="NotAllowedError"||name==="NotFoundError"||name==="NotReadableError"||name==="SecurityError")throw error;
+          status="Noise-reduced input could not be set up. Using browser default microphone; processing is not confirmed.";
+        }
+      } else if(!filteredInput)status="Noise-reduced microphone is off. Using browser default input.";
+      else status="This browser does not have confirmed speech-track support. Using browser default microphone.";
+      if(control.signal.aborted||!mounted.current||document.hidden||voiceInputControl.current!==control||(privateTurn&&!callLife.isActive())){
+        capture?.release();
+        return;
+      }
+      const recognition=new R();
+      if(privateTurn&&localCall.current){
+        if(!("processLocally" in recognition))throw Error("Local speech recognition unavailable.");
+        recognition.processLocally=true;
+      }
+      setInputStatus(status);
+      let reportedEnd=false;
+      const turn=createVoiceTurn(recognition,{
+        started(){if(voiceInputControl.current===control) setInputStatus(status);},
+        draft(text){
+          if(privateTurn)return;
+          spokenDraft.current=text;compose(text);
         },
-        ended() {
-          voiceTurn.current = null;
-          listen(false);
-          tip("Voice input ended. Edit or send the draft if needed.");
+        ended(outcome){
+          if(voiceInputControl.current!==control)return;
+          reportedEnd=true;
+          voiceInputControl.current=null;
+          voiceTurn.current=null;
+          control.abort();
+          setInputLevel(null);setInputStatus("");listen(false);
+          if(outcome==="submitted"||outcome==="cancelled")return;
+          callLife.end();
+          if(outcome==="incomplete")tip(privateTurn
+            ?"Recognition was incomplete. Try a quieter microphone, start another call or type."
+            :"Recognition was incomplete. Edit or send your draft.");
+          else if(outcome==="empty")tip(voiceInputError("no-speech"));
         },
-        submit(text) {
-          tip("");
-          void askLatest.current(text, true);
+        submit(text){tip("");void askLatest.current(text,true);},
+        error(code){
+          if(mounted.current&&reportedEnd)tip(voiceInputError(code));
         },
-        error() {
-          tip("Voice input interrupted. Check your microphone or edit the draft.");
-        },
+      },SILENCE_MS,localCall.current&&privateTurn?localCall.current:"en-GB");
+      voiceTurn.current=turn;
+      tip(privateTurn?"Call is listening. Pause to send; End call stops the microphone.":"Listening… pause to send automatically. Tap Stop to cancel.");
+      turn.start(capture?.track,()=>{
+        capture?.release();capture=null;
+        setInputLevel(null);
+        status="Browser rejected the filtered speech track. Using default microphone; processing is not confirmed.";
+        setInputStatus(status);
       });
-      voiceTurn.current = turn;
-      listen(true);
-      tip("Listening… pause to send automatically. Tap Stop to cancel.");
-      turn.start();
-    } catch {
-      listen(false);
-      tip("Microphone unavailable.");
+    } catch(error){
+      capture?.release();
+      if(voiceInputControl.current===control){
+        stopVoiceInput();callLife.end();tip(voiceInputError((error as Error).name));
+      }
+    } finally {clearTimeout(setupTimeout);}
+  }
+  listenLatest.current = startListening;
+  async function setupHandsFree() {
+    const control = new AbortController();
+    setupControl.current?.abort();
+    setupControl.current = control;
+    setCallStarting(true);
+    setHandsFree(true);
+    setBargeStatus("Checking microphone permission and echo cancellation…");
+    try {
+      bargeSession.current?.close();
+      const session = createInterruptionSession();
+      bargeSession.current = session;
+      await session.prepare(control.signal);
+      if (!control.signal.aborted && callLife.isActive()) {
+        setBargeStatus(
+          "Hands-free ready · echo cancellation confirmed. Headphones recommended.",
+        );
+      }
+    } catch (error) {
+      if (!control.signal.aborted && callLife.isActive()) {
+        bargeSession.current?.close();
+        bargeSession.current = null;
+        setHandsFree(false);
+        setBargeStatus(
+          (error as Error).message + " Manual interrupt is available.",
+        );
+      }
+    } finally {
+      if (setupControl.current === control) {
+        setupControl.current = null;
+        setCallStarting(false);
+        if (callLife.isActive()) callLife.next(0);
+      }
+    }
+  }
+  function beginCall(fromWake?: WakeLanguage) {
+    if (
+      busy ||
+      inFlight.current ||
+      document.hidden ||
+      draft.trim() ||
+      mic ||
+      talk
+    ) {
+      tip(
+        "Send or clear your draft and finish the current action before starting a call.",
+      );
+      return;
+    }
+    if (
+      !window.speechSynthesis ||
+      typeof SpeechSynthesisUtterance === "undefined"
+    ) {
+      tip("Speech output is unavailable. Use text or one-off dictation.");
+      return;
+    }
+    stopWake();
+    setCallMuted(false);
+    typingPause.current = false;
+    setTypingPaused(false);
+    callTurns.current = [];
+    sharedCallTurns.current.clear();
+    lastCallAnswer.current = null;
+    localCall.current = fromWake;
+    setActivities(false);
+    show(false);
+    timerAlert.current.prime();
+    // Start call is the one-time opt-in. Check microphone once, then rearm
+    // automatically for each response without asking or requiring a click.
+    callLife.start(false);
+    void setupHandsFree();
+  }
+  function interrupt() {
+    stopBarge();
+    if (callLife.isActive() && typingPause.current) {
+      tip("Send or clear your typed message to resume the microphone.");
+      return;
+    }
+    if (modelRequest.current) {
+      restartAfterInterrupt.current = callLife.isActive();
+      if (restartAfterInterrupt.current)
+        interruptedQuestion.current = currentQuestion.current;
+      modelRequest.current.abort();
+      return;
+    }
+    stop();
+    if (callLife.isActive()) callLife.next(85);
+    else startListening();
+  }
+  interruptLatest.current = interrupt;
+  function stopReply() {
+    if (callLife.isActive()) {
+      stopBarge();
+      if (typingPause.current || callMuted) keepCallAfterCancel.current = true;
+      else restartAfterInterrupt.current = true;
+    }
+    modelRequest.current?.abort();
+  }
+  function updateTyped(value: string) {
+    if (wakeRequest.current) stopWake();
+    if (callLife.isActive()) {
+      if (value.trim() && !callMuted && !typingPause.current) {
+        typingPause.current = true;
+        setTypingPaused(true);
+        callLife.pause();
+        if (callStarting)
+          disableHandsFree(
+            "Interruption setup paused while typing. Enable it when ready.",
+          );
+        stopBarge();
+        stopVoiceInput();
+        tip(
+          "Microphone paused while typing. Send or clear your message to resume.",
+        );
+      } else if (!value.trim() && typingPause.current) {
+        typingPause.current = false;
+        setTypingPaused(false);
+        if (!callMuted) callLife.resume(!busy && !talk);
+      }
+    } else if (voiceTurn.current || voiceInputControl.current) stop();
+    spokenDraft.current = "";
+    compose(value);
+  }
+  function muteCall() {
+    if (callMuted) {
+      if (busy || talk || draft.trim()) {
+        tip(
+          "Finish the current reply and send or clear your draft before resuming.",
+        );
+        return;
+      }
+      setCallMuted(false);
+      typingPause.current = false;
+      setTypingPaused(false);
+      callLife.resume();
+    } else {
+      callLife.pause();
+      if (callStarting)
+        disableHandsFree("Interruption setup paused. Enable it when ready.");
+      stopBarge();
+      setCallMuted(true);
+      stopVoiceInput();
+      tip("Call muted. Resume when ready.");
+    }
+  }
+  function toggle() {
+    if (wakeRequest.current) stopWake();
+    if (call) {
+      if (callStarting) return;
+      if (callMuted || mic) {
+        muteCall();
+        return;
+      }
+      if (talk || cloud) {
+        interrupt();
+        return;
+      }
+      if (!busy && !typingPause.current) callLife.next(0);
+      return;
+    }
+    if (mic) {
+      endCall("Voice input stopped. You can edit or send the draft.");
+      return;
+    }
+    if (cloud || talk) {
+      interrupt();
+      return;
+    }
+    if (!busy && !inFlight.current) startListening();
+  }
+  async function toggleWake() {
+    if (wakeRequest.current) {
+      stopWake();
+      setWakeStatus("Wake phrase disabled.");
+      return;
+    }
+    if (busy || mic || talk || call || draft.trim() || document.hidden || wakeInstalling) {
+      setWakeStatus("Finish the current action and clear your draft before enabling wake detection.");
+      return;
+    }
+    const w = window as Win, R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    setWakePack(undefined);
+    if (!R) {
+      setWakeStatus("This browser does not support on-device wake recognition. Use Start voice call instead.");
+      return;
+    }
+    const control = new AbortController();
+    wakeRequest.current = control;
+    setWake(true);
+    setWakeStatus("Checking installed on-device English speech packs…");
+    try {
+      await startWakeListener(R, control.signal,
+        (lang) => {
+          if (control.signal.aborted || document.hidden || !mounted.current) return;
+          stopWake();
+          setWakeStatus("Wake phrase heard. Starting local speech call.");
+          beginCall(lang);
+        },
+        (reason) => {
+          if (control.signal.aborted || !mounted.current) return;
+          stopWake();
+          setWakeStatus(reason);
+        },
+        (lang) => {
+          if (!control.signal.aborted && mounted.current)
+            setWakeStatus("Local wake listening active (" + lang + "). Say “Hi, TheAlpha”. Visible page only.");
+        },
+      );
+      if (!control.signal.aborted && mounted.current && wakeRequest.current === control)
+        setWakeStatus(previous => previous.startsWith("Local wake listening active") ? previous : "Starting local wake listening. Allow microphone permission if prompted.");
+    } catch (error) {
+      if (control.signal.aborted || !mounted.current) return;
+      stopWake();
+      setWakePack(error instanceof WakeSetupError ? error.installLanguage : undefined);
+      setWakeStatus(error instanceof WakeSetupError ? error.message : "Could not check local speech support. Check browser permissions and use Start voice call if needed.");
+    }
+  }
+  async function installLocalWakePack() {
+    const w = window as Win, R = w.SpeechRecognition || w.webkitSpeechRecognition;
+    const lang = wakePack;
+    if (!R || !lang || wakeInstalling || document.hidden) return;
+    const accepted = await confirmation.ask({
+      title: "Install local speech language pack?",
+      description: "Your browser may download language data. Download size depends on the browser; Wi-Fi is recommended. This does not enable the microphone.",
+      confirmLabel: "Install pack",
+      focusFallback: startCallButton.current,
+    });
+    if (!accepted || !mounted.current || document.hidden) return;
+    setWakeInstalling(true);
+    setWakeStatus("Installing the browser’s local language pack…");
+    try {
+      await installWakePack(R, lang);
+      if (!mounted.current) return;
+      setWakePack(undefined);
+      setWakeStatus("Local language pack installed. Click Enable wake phrase to allow listening.");
+    } catch (error) {
+      if (mounted.current)
+        setWakeStatus(error instanceof WakeSetupError ? error.message : "The browser could not install its local language pack.");
+    } finally {
+      if (mounted.current) setWakeInstalling(false);
     }
   }
   const last = messages.at(-1);
-  return (
-    <aside id="assistant" className={"assistant card " + (chatHome ? "conversation" : "")}>
-      <div className="row">
-        <strong>Alpha assistant</strong>
-        <div className="tools">
-          <button
-            title={chatHome ? "Clear conversation" : "Conversation history"}
-            aria-label={chatHome ? "Clear conversation" : "Conversation history"}
-            disabled={busy}
-            onClick={() => chatHome ? void clearChat() : expand(!history)}
-          >
-            {chatHome ? <Trash2 /> : <History />}
-          </button>
-          <button
-            title="On-device AI"
-            aria-label="On-device AI"
-            onClick={() => show(!settings)}
-          >
-            <Settings2 />
-          </button>
-        </div>
-      </div>
-      {chatHome && <small className="history-status" role="status">{historyStatus}</small>}
-      <label className="replyMode">
-        Replies
-        <select
-          value={mode}
-          disabled={busy}
-          onChange={(e) => {
-            stop();
-            const next = e.target.value as Mode;
-            setMode(next);
-            localStorage.setItem("reply." + uid, next);
-          }}
-        >
-          <option value="auto">Match input</option>
-          <option value="text">Text only</option>
-          <option value="voice">Always speak</option>
-        </select>
-      </label>
-      {(chatHome || !settings) && (
-        <button
-          className={"orb " + (last ? "small" : "")}
-          disabled={busy}
-          onClick={toggle}
-          aria-label={mic ? "Stop voice input" : talk ? "Interrupt and speak" : "Voice input"}
-        >
-          <Core active={mic || talk || busy} />
-        </button>
-      )}
-      <button className="state" onClick={() => show(!settings)}>
-        {mic
+  const callStatus = callStarting
+    ? "Connecting microphone"
+    : callMuted
+      ? "Microphone muted"
+      : typingPaused
+        ? "Typing · microphone paused"
+        : mic
           ? "Listening"
           : talk
             ? "Speaking"
             : busy
               ? "Working"
-              : engine
-                ? "On-device AI"
-                : "Local commands"}
-      </button>
+              : "Ready";
+  const activityNow = call ? "Voice call · " + callStatus
+    : wake ? "Local wake listening"
+      : busy ? "Preparing a response"
+        : mic ? "Listening to voice input"
+          : talk ? "Speaking a response"
+            : alarm ? "Timer alarm awaiting acknowledgement"
+              : end > 0 ? "Timer running · " + duration(end - now)
+                : "No active work";
+  const replyControl = (
+    <label className="replyMode">
+      Replies
+      <select value={mode} disabled={busy || call} onChange={(e) => {
+        stopWake();
+        stop();
+        const next = e.target.value as Mode;
+        setMode(next);
+        localStorage.setItem("reply." + uid, next);
+      }}>
+        <option value="auto">Match input</option>
+        <option value="text">Text only</option>
+        <option value="voice">Always speak</option>
+      </select>
+    </label>
+  );
+  return (
+    <aside
+      id="assistant"
+      className={
+        "assistant card " +
+        (chatHome ? "conversation" : "") +
+        (call ? " active-call" : "")
+      }
+    >
+      <div className="row">
+        <strong>Alpha assistant</strong>
+        <div className="tools chat-actions">
+          {chatHome ? <>
+            {!call && <button
+              ref={startCallButton}
+              type="button"
+              className="icon-control call-launch"
+              title="Start voice call"
+              aria-label="Start voice call"
+              disabled={busy || mic || talk || !!draft.trim()}
+              onClick={() => {setActivities(false); beginCall();}}
+            ><Phone aria-hidden="true"/></button>}
+            {!call && <button
+              type="button"
+              className="icon-control"
+              title={wake ? "Disable wake phrase" : "Enable wake phrase"}
+              aria-label={wake ? "Disable wake phrase" : "Enable wake phrase"}
+              disabled={!wake && (busy || mic || talk || !!draft.trim() || wakeInstalling)}
+              aria-pressed={wake}
+              onClick={() => void toggleWake()}
+            ><AudioLines aria-hidden="true"/></button>}
+            <button type="button" className="icon-control" title="Activities" aria-label="Activities"
+              aria-expanded={activities} aria-controls="alpha-activities"
+              onClick={() => {show(false);setActivities(!activities);}}
+            ><Activity aria-hidden="true"/>{busy && <span className="activity-indicator" aria-hidden="true"/>}</button>
+          </> : <button title="Conversation history" aria-label="Conversation history" disabled={busy} onClick={() => expand(!history)}><History aria-hidden="true"/></button>}
+          <button
+            ref={settingsButton}
+            className={chatHome ? "icon-control" : ""}
+            title="AI model settings"
+            aria-label="AI model settings"
+            onClick={() => {
+              if (call || wake) endCall();
+              setActivities(false);
+              show(!settings);
+            }}
+          >
+            <Settings2 />
+          </button>
+        </div>
+      </div>
+      {chatHome && !["Local history", "History synced"].includes(historyStatus) && (
+        <small className="history-status" role="status">{historyStatus}</small>
+      )}
+      {chatHome && call && (
+        <section
+          ref={callSurface}
+          tabIndex={-1}
+          className="call-surface"
+          aria-label="Active voice call"
+        >
+          <div className="call-core" aria-hidden="true">
+            <Core active={mic || talk || busy} />
+          </div>
+          <div className="call-details">
+            <div className="call-heading">
+              <strong role="status">{callStatus}</strong>
+              <small>Private voice call · text remains available</small>
+            </div>
+            <div className="call-controls">
+              <button
+                type="button"
+                className="icon-control"
+                aria-pressed={callMuted}
+                title={callMuted ? "Resume microphone" : "Mute microphone"}
+                aria-label={callMuted ? "Resume microphone" : "Mute microphone"}
+                onClick={muteCall}
+              >{callMuted ? <MicOff aria-hidden="true"/> : <Mic aria-hidden="true"/>}</button>
+              <button
+                type="button"
+                className="icon-control call-end"
+                title="End call" aria-label="End call"
+                onClick={() => endCall()}
+              ><PhoneOff aria-hidden="true"/></button>
+              {!callMuted && !typingPaused && (talk || cloud) && (
+                <button type="button" className="icon-control" onClick={interrupt}
+                  title="Interrupt and speak" aria-label="Interrupt and speak">
+                  <Mic aria-hidden="true"/>
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-control"
+                title={handsFree ? "Disable hands-free interruption" : "Enable hands-free interruption"}
+                aria-label={handsFree ? "Disable hands-free interruption" : "Enable hands-free interruption"}
+                aria-pressed={handsFree}
+                disabled={callStarting || (!handsFree && (busy || talk))}
+                onClick={() => {
+                  if (handsFree)
+                    disableHandsFree(
+                      "Hands-free off. Use Interrupt and speak.",
+                    );
+                  else {
+                    stopVoiceInput();
+                    void setupHandsFree();
+                  }
+                }}
+              >
+                <AudioLines aria-hidden="true"/>
+              </button>
+              {lastCallAnswer.current && (
+                <button
+                  type="button"
+                  className="icon-control"
+                  title="Share latest answer in chat" aria-label="Share latest answer in chat"
+                  disabled={busy || !!draft.trim()}
+                  onClick={() => void ask("send that in chat", true)}
+                ><MessageSquare aria-hidden="true"/></button>
+              )}
+            </div>
+            {mic && inputStatus && <div className="recognition-input">
+              <small role="status">{inputStatus}</small>
+              {inputLevel!==null && <div className="voice-level">
+                <meter min={0} max={0.12} value={Math.min(inputLevel,0.12)} aria-label="Speech recognition microphone level"/>
+                <small>Input signal {(inputLevel*100).toFixed(1)}% · {inputLevel<0.004?"quiet input":"signal present"}</small>
+              </div>}
+            </div>}
+            <small className="barge-status" role="status">
+              {bargeStatus || "Checking call controls…"}
+            </small>
+            {bargeLevel && (
+              <div className="voice-level">
+                <meter
+                  min={0}
+                  max={0.12}
+                  value={Math.min(bargeLevel.rms, 0.12)}
+                  aria-label="Local microphone input level"
+                />
+                <small>
+                  Input {(bargeLevel.rms * 100).toFixed(1)}% · threshold{" "}
+                  {(bargeLevel.threshold * 100).toFixed(1)}%
+                </small>
+              </div>
+            )}
+            <small className="call-guidance">
+              Say “cut the call” to end or “send that in chat” to share.
+              Headphones help prevent speaker echo.
+            </small>
+          </div>
+        </section>
+      )}
+      {!call && mic && inputStatus && <div className="recognition-input">
+        <small role="status">{inputStatus}</small>
+        {inputLevel!==null && <div className="voice-level">
+          <meter min={0} max={0.12} value={Math.min(inputLevel,0.12)} aria-label="Speech recognition microphone level"/>
+          <small>Input signal {(inputLevel*100).toFixed(1)}%</small>
+        </div>}
+      </div>}
+      {chatHome && !call && (wakeStatus || wakePack) && (
+        <div className="call-controls idle-call-controls">
+          {wakePack && !wake && (
+            <button type="button" className="secondary" disabled={wakeInstalling || busy || mic || talk} onClick={() => void installLocalWakePack()}>
+              {wakeInstalling ? "Installing pack…" : "Install local language pack"}
+            </button>
+          )}
+          {wakeStatus && <small className="wake-status" role="status">{wakeStatus}</small>}
+        </div>
+      )}
+      {chatHome && !call && !wake && !activities && !settings && (
+        <small className="call-disclosure">
+          Voice calls use browser speech. Wake detection is local and off until enabled.
+        </small>
+      )}
+      {!chatHome && !call && replyControl}
+      {!call && !activities && !settings && (
+        <button
+          className={"orb " + (last ? "small" : "")}
+          disabled={busy && !cloud}
+          onClick={toggle}
+          aria-label={
+            mic
+              ? "Stop voice input"
+              : talk
+                ? "Interrupt and speak"
+                : "Voice input"
+          }
+        >
+          <Core active={mic || talk || busy} />
+        </button>
+      )}
+      {!call && !activities && !settings && (
+        <span className="state" role="status">
+          {wake
+            ? "Local wake listener"
+            : mic
+              ? "Listening"
+              : talk
+                ? "Speaking"
+                : busy
+                  ? "Working"
+                  : provider
+                    ? providers.find((p) => p.id === provider)?.name ||
+                      "Cloud AI"
+                    : engine
+                      ? "On-device AI"
+                      : "Local commands"}
+        </span>
+      )}
       {settings && (
         <section className="setup">
-          <h3>Free on-device AI</h3>
+          {chatHome && replyControl}
+          <h3>Choose an AI model</h3>
+          <label>
+            Cloud provider
+            <select
+              aria-label="Cloud provider"
+              disabled={busy}
+              value={providerChoice === "auto" || providers.some(p => p.id === providerChoice) ? providerChoice : ""}
+              onChange={async (e) => {
+                const trigger = e.currentTarget;
+                const next = trigger.value;
+                if (next && next !== "auto") {
+                  if (!await approveProvider(next, trigger) || !mounted.current || inFlight.current) return;
+                  consented.current.add(next);
+                } else consented.current.clear();
+                setFallbackEnabled(false);
+                if (next && engine) {
+                  engine.close();
+                  setEngine(null);
+                  llm.current = null;
+                }
+                selectProvider(next);
+                if (next && next !== "auto") {
+                  show(false);
+                  tip(
+                    "Cloud provider selected. Send your question when ready.",
+                  );
+                }
+              }}
+            >
+              <option value="auto">Automatic (choose from configured providers)</option>
+              <option value="">None (local only)</option>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {p.model}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small role="status">{providerStatus}</small>
+          {providerChoice==="auto" && <label>
+            Automatic routing
+            <select aria-label="Automatic routing" value={routingMode} disabled={busy}
+              onChange={event=>{
+                const mode=event.target.value==="priority"?"priority":"smart";
+                setRoutingMode(mode);localStorage.setItem("routing."+uid,mode);
+                setFallbackEnabled(false);consented.current.clear();
+              }}>
+              <option value="smart">Smart (Gemini detailed, Groq quick)</option>
+              <option value="priority">Groq first for every question</option>
+            </select>
+          </label>}
+          {providerChoice === "auto" && fallbackIds.length > 1 && (
+            <label>
+              <input type="checkbox" checked={fallbackEnabled} disabled={busy}
+                onChange={async (event) => {
+                  if (!event.currentTarget.checked) {
+                    setFallbackEnabled(false);
+                    fallbackIds.forEach(id => consented.current.delete(id));
+                    return;
+                  }
+                  const trigger = event.currentTarget;
+                  const accepted = await confirmation.ask({
+                    title: "Allow approved provider fallback this session?",
+                    description: "Automatic routing may start with Gemini for detailed questions or Groq for quick chat. Only if a provider temporarily fails before output, Alpha may send the same bounded conversation context to the next approved configured provider: " + fallbackNames + ". One attempt per provider; all attempts use the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
+                    confirmLabel: "Allow provider fallback",
+                    focusFallback: settingsButton.current,
+                  }, trigger);
+                  if (!accepted || !mounted.current || inFlight.current) return;
+                  fallbackIds.forEach(id => consented.current.add(id));
+                  setFallbackEnabled(true);
+                }} />
+              Use approved fallback providers (this session): {fallbackNames}
+            </label>
+          )}
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => void refreshProviders()}
+          >
+            Check providers again
+          </button>
+          <small>
+            API keys and model IDs stay in .env.local or Worker secrets,
+            never in chat or browser storage. The app limits requests; provider
+            free limits and billing settings still apply.
+          </small>
+          <h3>Microphone input</h3>
+          <label>
+            <input type="checkbox" aria-label="Noise-reduced microphone" checked={filteredInput}
+              disabled={call||mic||busy||wake}
+              onChange={event=>{
+                const enabled=event.currentTarget.checked;
+                setFilteredInput(enabled);
+                localStorage.setItem("noise-reduction."+uid,enabled?"on":"off");
+              }}/>
+            Noise-reduced microphone (supported desktop Chromium browsers)
+          </label>
+          <small>Uses browser noise suppression, echo cancellation and gain control for recognition when speech-track input is supported. Processing is device-dependent. If speech stops working, switch off and retry with default microphone. Wake remains local-only.</small>
+          <h3>Speaking voice</h3>
+          <label>
+            Browser voice
+            <select
+              aria-label="Speaking voice"
+              value={
+                voices.some((v) => v.voiceURI === voiceURI) ? voiceURI : ""
+              }
+              onChange={(e) => {
+                const uri = e.target.value;
+                setVoiceURI(uri);
+                localStorage.setItem("voice." + uid, uri);
+              }}
+            >
+              <option value="">
+                Automatic (prefer documented female English voice)
+              </option>
+              {voices.map((v) => (
+                <option key={v.voiceURI} value={v.voiceURI}>
+                  {v.name} · {v.lang}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            Current:{" "}
+            {preferredVoice(voices, voiceURI)?.name || "Browser default"}.
+            Browser voice availability varies by device; if no known female option is installed, choose and
+            preview what you prefer.
+          </small>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              say(
+                "Hello, I’m The Alpha AI. This is a preview of my speaking voice.",
+              )
+            }
+          >
+            Preview voice
+          </button>
+          <h3>On-device AI</h3>
           {engine ? (
             <button
               className="secondary"
@@ -435,8 +1740,17 @@ export default function Assistant({
             </>
           )}
           <p>
-            Speech may use your browser’s online service. Pause after speaking to send automatically. Tap Stop to cancel; typing remains available.
+            Speech may use the browser's online service. Call mode automatically
+            listens after each spoken reply. Voice turns stay private in this
+            call unless you ask to share an answer in chat. Call start
+            automatically checks local interruption support. Speak to interrupt
+            while its indicator is active; manual Interrupt and speak remains
+            available. Use headphones and browser echo cancellation. Wake mode
+            is optional, local only, and requires an installed on-device English
+            (UK or US) language pack. It never activates in the background.
           </p>
+          {chatHome && <button type="button" className="secondary" title="Clear conversation" aria-label="Clear conversation"
+            disabled={busy} onClick={(e) => void clearChat(e.currentTarget)}><Trash2 aria-hidden="true"/> Clear conversation</button>}
           <button className="link" onClick={() => show(false)}>
             Back to chat
           </button>
@@ -450,8 +1764,17 @@ export default function Assistant({
       {alarm && (
         <div className="timer-alarm" role="alert">
           <Timer />
-          <div><strong>Time’s up!</strong><small>{alarmSound ? "Alarm rings until you stop it." : "Sound is unavailable. Acknowledge the timer."}</small></div>
-          <button type="button" className="primary" onClick={dismissAlarm}>Stop alarm</button>
+          <div>
+            <strong>Time’s up!</strong>
+            <small>
+              {alarmSound
+                ? "Alarm rings until you stop it."
+                : "Sound is unavailable. Acknowledge the timer."}
+            </small>
+          </div>
+          <button type="button" className="primary" onClick={dismissAlarm}>
+            Stop alarm
+          </button>
         </div>
       )}
       {end > 0 && (
@@ -463,17 +1786,37 @@ export default function Assistant({
           </button>
         </div>
       )}
-      {!settings &&
-        (last ? (
-          <div className="answers" ref={transcript} role="log" aria-label="Conversation history" tabIndex={0} aria-live="polite">
-            {(chatHome ? messages : history ? messages.slice().reverse() : [last]).map((m) => (
+      {chatHome && activities && <ActivityPanel items={items} current={activityNow} history={historyStatus} close={() => setActivities(false)}/>}
+      {!settings && !activities &&
+        (last || partial ? (
+          <div
+            className="answers"
+            ref={transcript}
+            onScroll={trackTranscriptScroll}
+            role="log"
+            aria-label="Conversation history"
+            tabIndex={0}
+            aria-live="polite"
+          >
+            {(chatHome
+              ? messages
+              : history
+                ? messages.slice().reverse()
+                : last
+                  ? [last]
+                  : []
+            ).map((m) => (
               <section key={m.id}>
                 <b className="user-message">{m.q}</b>
-                <p className="alpha-message">{m.a}</p>
+                <MarkdownReply text={m.a} />
                 <button
                   className="link"
                   disabled={busy}
-                  onClick={() => (talk ? stop() : say(m.a))}
+                  onClick={() => {
+                    if (call || wake) endCall();
+                    if (talk) stop();
+                    else say(m.a);
+                  }}
                 >
                   <Volume2 />
                   {talk ? "Stop" : "Read aloud"}
@@ -492,24 +1835,51 @@ export default function Assistant({
                 </button>
               </section>
             ))}
+            {partial && (
+              <section
+                className="streaming-reply"
+                aria-label={partial.failed ? "Incomplete reply" : "Generating reply"}
+              >
+                <b className="user-message">{partial.q}</b>
+                <MarkdownReply text={partial.a || "Thinking…"} streaming={!partial.failed} />
+                {partial.failed ? <>
+                  <small role="status">Incomplete reply · not saved to history.</small>
+                  {continuationProvider(partial) && partial.a.length<MAX_ANSWER && <button className="secondary" type="button" disabled={busy} onClick={()=>void continueReply(partial)}>Continue response</button>}
+                  {continuationProvider(partial) && <small>Continue with {providerName(continuationProvider(partial))}. No automatic provider switching.</small>}
+                  <button className="secondary" type="button" disabled={busy} onClick={() => void ask(partial.q)}>Retry reply</button>
+                </> : <small role="status">Generating reply…</small>}
+              </section>
+            )}
             {history && !chatHome && (
               <button
                 className="link"
                 disabled={busy}
-                onClick={() => void clearChat()}
+                onClick={(e) => void clearChat(e.currentTarget)}
               >
                 Clear conversation history
               </button>
             )}
           </div>
         ) : (
-          <>
-            <h2>What are we working on today?</h2>
+          <div className={chatHome ? "conversation-empty" : ""}>
+            <h2>
+              {call ? "Voice call active" : "What are we working on today?"}
+            </h2>
             <p>
-              Ask a question, plan your day or explore an idea. Speak and pause to send, or type below.
+              {call
+                ? "Your spoken turns stay private. Type a message anytime or ask Alpha to write an answer in chat."
+                : "Ask a question, plan your day or explore an idea. Speak and pause to send, or type below."}
             </p>
-          </>
+          </div>
         ))}
+      {chatHome && hasTranscript && !settings && !activities && showLatest && (
+        <div className="latest-message-row">
+          <button type="button" className="secondary latest-message" aria-label="Jump to latest message"
+            title="Jump to latest message" onClick={jumpToLatest}>
+            <ArrowDown aria-hidden="true" /> Latest
+          </button>
+        </div>
+      )}
       <form
         className="ask"
         onSubmit={(e) => {
@@ -519,8 +1889,16 @@ export default function Assistant({
       >
         <button
           type="button"
-          aria-label={mic ? "Stop microphone" : talk ? "Interrupt and speak" : "Microphone"}
-          disabled={busy}
+          aria-label={
+            mic
+              ? call
+                ? "Mute call microphone"
+                : "Stop microphone"
+              : talk
+                ? "Interrupt and speak"
+                : "Microphone"
+          }
+          disabled={callStarting || (busy && !cloud)}
           onClick={toggle}
         >
           {mic || talk ? <Square /> : <Mic />}
@@ -529,14 +1907,10 @@ export default function Assistant({
           rows={draft.length > 60 ? 4 : 1}
           aria-label="Ask Alpha"
           maxLength={3200}
-          disabled={busy}
+          disabled={busy && !call}
           value={draft}
-          placeholder="Ask Alpha…"
-          onChange={(e) => {
-            if (voiceTurn.current) stop();
-            spokenDraft.current = "";
-            compose(e.target.value);
-          }}
+          placeholder={call ? "Type to Alpha during the call…" : "Ask Alpha…"}
+          onChange={(e) => updateTyped(e.target.value)}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -544,17 +1918,32 @@ export default function Assistant({
               !e.nativeEvent.isComposing
             ) {
               e.preventDefault();
-              ask(draft, draft.trim() === spokenDraft.current);
+              if (busy)
+                tip(
+                  "Your draft is ready. Stop the current reply or wait for it to finish, then send.",
+                );
+              else ask(draft, draft.trim() === spokenDraft.current);
             }
           }}
         />
-        <button
-          className="primary"
-          aria-label="Send"
-          disabled={!draft.trim() || busy}
-        >
-          <Send />
-        </button>
+        {cloud ? (
+          <button
+            type="button"
+            className="secondary"
+            aria-label="Stop reply"
+            onClick={stopReply}
+          >
+            <Square />
+          </button>
+        ) : (
+          <button
+            className="primary"
+            aria-label="Send"
+            disabled={!draft.trim() || busy || callStarting}
+          >
+            <Send />
+          </button>
+        )}
       </form>
       <div className="quick">
         <button
@@ -567,7 +1956,15 @@ export default function Assistant({
         </button>
         <button
           disabled={busy}
-          onClick={() => ask(alarm ? "stop alarm" : end ? "cancel timer" : "start a 25 minute timer")}
+          onClick={() =>
+            ask(
+              alarm
+                ? "stop alarm"
+                : end
+                  ? "cancel timer"
+                  : "start a 25 minute timer",
+            )
+          }
         >
           {alarm ? "Stop alarm" : end ? "Cancel timer" : "Focus 25 min"}
         </button>
@@ -584,6 +1981,7 @@ export default function Assistant({
           Draft prompt
         </button>
       </div>
+      {confirmation.dialog}
     </aside>
   );
 }

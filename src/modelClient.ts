@@ -1,0 +1,42 @@
+import { readModelStream } from "./modelStream";
+import type { ChatMessage } from "./modelHistory";
+export { modelHistory } from "./modelHistory";
+import type { Backend } from "./firebase";
+import { ProviderRequestError } from "./providerFallback";
+export type ProviderOption = { id: string; name: string; model: string };
+function endpoint() {
+  const value = import.meta.env.VITE_MODEL_WORKER_URL?.trim();
+  if (value) {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.origin !== value.replace(/\/$/, "")) throw Error("Invalid model service origin.");
+    return url.origin + "/model";
+  }
+  return import.meta.env.DEV ? "/__alpha/model" : "";
+}
+async function request(path: string, backend: Backend | null, init: RequestInit = {}) {
+  const base = endpoint();
+  if (!base) throw Error("No model gateway configured.");
+  const headers = new Headers(init.headers);
+  if (base.startsWith("https:")) {
+    const user = backend?.auth.currentUser;
+    if (!user) throw Error("Sign in to use the model gateway.");
+    headers.set("Authorization", "Bearer " + await user.getIdToken());
+  }
+  const res = await fetch(base + path, { ...init, headers, redirect: "error", cache: "no-store", credentials: "omit" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ProviderRequestError(typeof body.error === "string" ? body.error : "Model service unavailable.", body.retryable === true);
+  }
+  return res;
+}
+export async function getProviders(backend: Backend | null): Promise<ProviderOption[]> {
+  const res = await request("/providers", backend, { signal: AbortSignal.timeout(10000) });
+  const data = await res.json();
+  if (!Array.isArray(data)) throw Error("Invalid provider list.");
+  return data.filter(x => x && typeof x.id === "string" && typeof x.name === "string" && typeof x.model === "string");
+}
+export async function askProvider(backend: Backend | null, provider: string, messages: ChatMessage[], onText: (text:string)=>void, signal: AbortSignal) {
+  const res = await request("/chat", backend, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({provider,messages}), signal });
+  if (!res.body) throw Error("No response stream.");
+  return readModelStream(res.body, onText, signal);
+}

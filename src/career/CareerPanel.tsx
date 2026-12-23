@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useConfirmation } from "../useConfirmation";
 import { BriefcaseBusiness, ArrowUpRight } from "lucide-react";
 import { blank, dateKey, type Item } from "../model";
 import { defaults, listingURL, type Profile } from "./search";
@@ -12,6 +13,7 @@ const questions = [
   ["avoid", "Which titles or tags should we skip?", "Senior, director"],
 ] as const;
 function ProfileForm({ career, close }: { career: Career; close: () => void }) {
+  const confirmation = useConfirmation();
   const [draft, set] = useState<Profile>(career.state?.profile ?? defaults());
   const [cloud, enable] = useState(career.background);
   return (
@@ -111,14 +113,18 @@ function ProfileForm({ career, close }: { career: Career; close: () => void }) {
               type="button"
               className="danger"
               disabled={career.busy}
-              onClick={async () => {
-                if (
-                  confirm(
-                    "Remove the search profile, schedule and results? Saved applications will stay.",
-                  ) &&
-                  (await career.clear())
-                )
-                  close();
+              onClick={async (e) => {
+                const accepted = await confirmation.ask(
+                  {
+                    title: "Remove opportunity search?",
+                    description:
+                      "This removes the search profile, schedule and results. Saved applications will stay.",
+                    confirmLabel: "Remove search",
+                    destructive: true,
+                  },
+                  e.currentTarget,
+                );
+                if (accepted && (await career.clear())) close();
               }}
             >
               Remove search
@@ -126,6 +132,7 @@ function ProfileForm({ career, close }: { career: Career; close: () => void }) {
           </>
         )}
       </div>
+      {confirmation.dialog}
     </form>
   );
 }

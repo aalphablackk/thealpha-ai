@@ -45,3 +45,51 @@
 - Updated simulated audio regression to verify repeat start is idempotent, both audio nodes stop and disconnect, and another alarm can ring; added local command acknowledgement test. 32 unit tests and production build pass. Actual sustained playback remains for local device review.
 
 - Owner requested a hands-free “Hi, TheAlpha” wake phrase and call mode. Added Phase 2 acceptance criteria: call first, optional local wake detection with deliberate enable/disable, microphone visibility, no default background listening, no pre-trigger audio uploads, and no implied action approval. Documentation only; no new voice implementation or merge.
+
+
+### Phase 2 review slice — 22 December 2026
+- Owner accepted Phase 1 and approved promotion to main. PR #2 merged to the career/voice branch, PR #3 promoted the complete accepted baseline to main at `1648d2c`.
+- Created `feature/phase-2-conversation` from that exact main commit. Added fixed-destination Groq/Gemini streaming gateway, local loopback development adapter and production owner-UID/D1 request cap, explicit provider selection, bounded text context, cancellation, opt-in half-duplex call lifecycle, mute, short TTS chunks and guarded foreground local-only wake phrase. No keys added, no external provider requests, no deploy.
+- 16 new focused tests + 32 baseline tests passed (48 total), both TS checks and production build passed. Real Vite route security checks and simulated compiled React UI also passed; test details and live acceptance steps in [Phase 2 handoff](PHASE-2-CONVERSATION.md).
+- User acceptance still required, including live provider with private key and free model, real microphone/audio, cancellation/permission denial and wake support when installed. Full voice-activated acoustic barge-in and subsequent agent tools are not represented as complete.
+
+
+### Owner local-review feedback — 22 December 2026
+- Owner locally confirmed hearing a natural cloud-model reply; we did not request their key. Updated local help to explain configured model and call capabilities.
+- Replaced native JavaScript confirmations with an app-styled reusable accessible modal (safe Cancel default, Escape/Tab, focus restoration). Changed workflow/email status to inline feedback; reusable confirmation also guards editor record deletion.
+- Implemented voice-only call memory (six turns in RAM), explicit written sharing, text composer during call, intentional local hang-up phrases, persistent browser voice URI and preview, automatic explicitly female-labelled voice preference, local optional interruption detector with echo cancellation. No speech-activity upload, no overlapping recognition during playback, private call context discarded when ended. Native model sessions are disposed after each prompt.
+- 58 tests plus TypeScript/build and mocked compiled UI pass. Added [study walkthrough](STUDY.md#6-phase-2-models-and-private-voice-calls). Actual device/acoustic checks still needed; no new deploy or merge.
+
+
+### Second live-review refinement
+- Owner reported that natural spoken interruption failed without a manual click. Call start now performs echo-safe mic preflight and arms automatically for responses; a shared call audio context avoids repeated resume latency. Playback waits briefly for detection readiness. Lower-energy 80 ms sustained detector and visible input/threshold/status/fallback make real-device debugging possible. No raw audio recording, upload or simultaneous playback recognition; leading speech and echo quality still need owner testing.
+- Kept Alpha visual identity/navigation, constrained chat to viewport, separated scrolling conversation from compact persistent call surface and composer. No workspace redesign.
+- 62 tests pass, both TS checks/build and mocked UI regression pass, with low-energy automatic interruption, no unrequested share and fixed shell. Owner hardware/visual acceptance remains outstanding; no merge or deployment.
+
+### Owner review: Markdown response, truncated answer, wake capability and provider fallback
+- Baseline PR #4 head `0fddba7`. Found 700-token cap and incorrectly successful length finish; implemented bounded larger output and failed-stream recovery.
+- Added pinned MIT Markdown rendering packages, safe content restrictions, table/code styling and public incomplete-reply retry state. Private calls preserve existing privacy.
+- Groq default with optional session-approved Gemini fallback for pre-output temporary upstream rejection only; separate request budget slots, manual selection preserved. No secret, account, deployment or billing changes.
+- Wake capability probes command-quality local UK/US packs, with clearer unsupported notice, explicit installation and no remote standby fallback. Actual wake compatibility remains device-dependent.
+- Verification: 76 automated tests passed; Worker and frontend type checks and Vite production build passed. Compiled JSDOM UI smoke passed with mocked providers and devices, including Markdown semantic output, unsafe link/image/HTML removal, partial length recovery, and approved Groq-to-Gemini fallback. Live device/provider acceptance remains pending.
+- Owner requested a structured “What can you do?” reply. Added a local dynamic Markdown catalogue and concise spoken answer; a greeting no longer needs a model call. Common Markdown decorations are stripped for reading aloud.
+
+### Expanded free-only model fallback
+- User requested Cloudflare Workers AI and OpenRouter free as additional alternatives. Fixed server endpoint, account ID validation and Workers Free attestation + exact GPT-OSS 20B model for Cloudflare; free-router/explicit free slug plus zero-price routing on OpenRouter. No frontend key collection or paid fallback.
+- Refactored session consent and automatic priority selection to ordered bounded chain. Manual, cancellation, partial reply, nonretryable errors and quota remain fail-closed. No live key access.
+- 80/80 automated tests plus Worker/frontend types, production build and full compiled JSDOM screen flow pass. Tested all four ordered mocked provider attempts with one final reply; all real account, live streaming, pricing and device verification remains owner acceptance.
+
+### Owner report: Groq invalid stream, continuation and detailed routing
+- Fixed verified SSE parser defect (aggregate network chunk before line split), added proper per-event/residual bounds and UTF-8/CRLF/multiline framing. No raw provider trace, so actual live symptom requires retest.
+- Added explicit continuation based on original question + bounded last 3,200 characters, exact overlap merge, fresh consent if provider changes, no fallback or persistence until completion. Cancellation preserves continuation partial. Retry starts over.
+- Automatic Smart prioritizes Gemini technical/detailed and Groq conversational via local heuristic, with Groq-first and manual selection retained. No key, deployment or billing changes.
+- 86/86 tests, Worker/frontend types, production build and compiled app smoke pass, including valid large batch, smart routing, continuation cancel/cross-consent and unique combined saved turn. No provider calls or secrets used.
+
+### Owner text acceptance feedback and jump-to-latest refinement
+- Owner reports text handling improved, no incomplete-reply continuation control needed in that test; real voice checks deferred. Added contextual Latest action and scroll-following state, preserving earlier-message reading while new replies stream or arrive. Phase 3 staged plan documented without implementing Phase 3 in the Phase 2 branch.
+- 88/88 automated tests, both type checks, production build and compiled JSDOM interface smoke passed. Simulated realistic scroll metrics and actual React scroll/new reply events; browser/mobile visual and physical voice remain unverified.
+
+### Fan interference and natural interruption review
+- Owner reports speech not recognized in a noisy environment, wants spoken barge-in during Alpha playback. Actual recognition used default browser capture; new foreground processed audio track on supported Chromium now receives browser noise/echo/gain constraints, local level meter and confirmed-settings status. Browser default remains labelled fallback, local wake unchanged.
+- Measured ambient calibration before playback, bounded no-transcript/finalization recovery, track cleanup on every terminal state. Real fan, recognition and acoustic interruption require owner hardware acceptance; no audio recorded, added charges or deployment.
+- 95/95 tests plus Worker/frontend types, production build and compiled JSDOM simulated calls passed, confirming conditioned track use, steady fan ignored, speech-energy barge-in, private context and full track release. Actual acoustic speech/wake remains user device acceptance.

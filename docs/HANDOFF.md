@@ -62,3 +62,36 @@ Copy this block into the next worklog entry.
 - Mocked, skipped and live checks
 - Deployment state and rollback point
 - Remaining risks and next action
+
+
+## Phase 2 review branch — model gateway and voice calls
+
+Main is now the accepted Phase 1 release (`1648d2cf63daaeaf8214d4d1cbea6a028e196ff2`, PR #3). Phase 2 is separated on `feature/phase-2-conversation`. See [Phase 2 handoff](PHASE-2-CONVERSATION.md) for private key setup, provider selection, real-device acceptance checks and the no-deploy boundary. Do not merge until owner reviews. Local-review updates add private voice-only call turns, explicit written sharing, typed messages while a call continues, browser voice selection and preview, intentional hang-up detection, and opt-in local energy interruption with headset/echo-cancellation safeguards. In-app confirmations replace app-controlled browser-native popups. 58 tests and simulated compiled UI pass; owner reported a live local cloud response, while real acoustic/device acceptance remains open. Full-duplex and lossless interruption are not yet verified.
+
+
+### Live review: interruption and fixed chat shell
+
+Owner reported manual-interrupt-only behavior. This revision starts hands-free setup automatically per explicit call, verifies echo cancellation, reuses a local audio context, arms before playback with readiness timeout, and shows input/threshold/status/fallback. Lower-energy ~80 ms sustained local VAD is faster but not a guarantee of lossless acoustic interruption. Existing navigation/branding unchanged; the fixed chat shell keeps composer and compact active-call controls in view while only the conversation scrolls. 62 tests, TypeScript/build and mocked UI pass. Hardware retest required. Pull this review branch and restart Vite; no dependency changes.
+
+Phase 2 defaults refinement: automatic Groq when configured, first-use cloud consent, explicit provider selection retained locally per account; female English voice preference includes documented Microsoft voice names and remains user-selectable. Keep provider keys in .env.local/Worker secrets.
+
+Wake diagnostics refinement: persistent reasons in the call controls, explicit local pack installation consent with data caveat, UK/US fallback and matching call locale. No automatic download or remote wake.
+
+Chat polish: compact accessible icon buttons, call controls and an Activities view grounded in saved workspace records and current session state. Reply mode and history-clear moved into Settings; no new external automation.
+
+### Owner feedback: Markdown, length and provider routing
+The review now uses safe semantic Markdown for model output, rejects a length finish as incomplete and keeps failed public text visible without saving it. The bounded output allowance is 4096 and GPT-OSS uses low reasoning effort. Optional Gemini failover uses explicit in-app session consent before sending context to both configured providers; only temporary upstream failure before tokens qualifies, and both attempts count toward the same budget. No automatic paid upgrades. Wake checks command-quality local packs and explains device limitations; no remote standby. Pull and run npm ci before restarting the review branch. Real provider, browser and local wake acceptance remains open. See [Phase 2 handoff](PHASE-2-CONVERSATION.md#owner-review-markdown-incomplete-output-provider-routing).
+
+Capability help is now grouped by implemented function, dynamic selected-model state, and future limitations; the spoken answer is intentionally concise and no cloud request is needed for help or common greetings.
+
+### Expanded free-only provider review
+Added optional Cloudflare Workers AI and OpenRouter free adapters, with the documented free-plan attestation/model restriction and route price guardrails. Automatic uses ordered Groq → Gemini → Cloudflare → OpenRouter, one attempt each only after a pre-output temporary failure and explicit session consent. Keep existing keys, configure optional additions as described in [free provider setup](PHASE-2-CONVERSATION.md#optional-free-only-fallback-setup-cloudflare-and-openrouter). No deployment or real paid requests.
+
+### Owner report: streaming truncation and continuation
+Repaired aggregate-chunk limit bug in SSE parser; actual live Groq failure still needs retest. Continue response sends bounded question + tail explicitly to the same or separately approved alternate provider and retains incomplete text across continuation errors/cancel. Retry restarts; one saved turn on completion. Automatic Smart prefers Gemini detailed/Groq quick, with configurable Groq-first/manual choices and unchanged free-only gates. See [owner stream report and routing](PHASE-2-CONVERSATION.md#owner-report-groq-stream-stopped-halfway-continue-without-starting-over).
+
+### Final Phase 2 text review and next phase planning
+Owner reports text replies now behaving well and has deferred physical voice checks; Continue appears only for incomplete replies. Added jump-to-latest and non-yanking scroll behaviour. Phase 2 remains reviewable with physical voice/wake acceptance outstanding; Phase 3 can be prepared as a dedicated review branch, never implying production acceptance. See [staged Phase 3 checklist](CHAT-FIRST-ASSISTANT.md#phase-3-staged-implementation-checklist-planning-only). Work on Phase 3 code is not included in Phase 2.
+
+### Noise-aware voice review
+Owner reported fan interference and wants natural spoken interruption. Actual recognition now optionally uses a constrained microphone track on supported desktop Chromium, with confirmed-settings status and local signal meter, bounded no-speech/finalization feedback and cancellation cleanup. Calibrate ambient fan level before playback; local sustained-energy interruption opens the next speech turn automatically. Actual acoustic performance and wake availability remain unverified. See [Windows and fan retest](PHASE-2-CONVERSATION.md#real-device-windows-verification). No paid service, remote wake or recording added.

@@ -94,3 +94,36 @@ test("an expired timer must be acknowledged before starting another", () => {
   assert.match(command("set 3 seconds", [], 0, now, true).answer, /previous timer alarm/);
   assert.equal(command("set 3 seconds", [], 0, now, false).end, +now + 3000);
 });
+
+test("speech turn uses an approved audio track and default only if the overload is unsupported",()=>{
+  const calls=[],track={kind:"audio",readyState:"live"};
+  const recognition={start(input){calls.push(input);if(input)throw new TypeError("unsupported track");},stop(){},abort(){}};
+  const turn=createVoiceTurn(recognition,{draft(){},submit(){assert.fail()},ended(){},error(){assert.fail()}});
+  turn.start(track,()=>calls.push("fallback"));
+  turn.cancel();
+  assert.deepEqual(calls,[track,"fallback",undefined]);
+});
+test("no speech ends the bounded listening turn without sending text",async()=>{
+  const events=[];
+  const recognition={start(){},stop(){},abort(){events.push("abort");this.onend();}};
+  const turn=createVoiceTurn(recognition,{draft(){},submit(){assert.fail()},ended(outcome){events.push(outcome)},error(){assert.fail()}},15,"en-GB",30);
+  turn.start();await sleep(75);
+  assert.deepEqual(events,["empty","abort"]);
+});
+test("recognition permission failure does not retry another microphone",()=>{
+  const calls=[];
+  const recognition={start(track){calls.push(track);const e=new Error("denied");e.name="NotAllowedError";throw e},stop(){},abort(){}};
+  const track={kind:"audio"};
+  const turn=createVoiceTurn(recognition,{draft(){},submit(){assert.fail()},ended(outcome){calls.push(outcome)},error(code){calls.push(code)}});
+  turn.start(track,()=>assert.fail("no retry after permission denial"));
+  assert.deepEqual(calls,[track,"error","NotAllowedError"]);
+});
+
+test("recognition stop watchdog never silently sends a stalled browser result",async()=>{
+  const events=[];
+  const recognition={start(){},stop(){events.push("stop");},abort(){events.push("abort")}};
+  const turn=createVoiceTurn(recognition,{draft(){},submit(){assert.fail("no silent send")},ended(outcome){events.push(outcome)},error(code){events.push(code)}},10,"en-GB",1000,20);
+  turn.start();recognition.onresult({results:[result("unfinished",false)]});
+  await sleep(80);
+  assert.deepEqual(events,["stop","error","abort","timeout"]);
+});

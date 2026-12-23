@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { X, Trash2 } from "lucide-react";
+import { useConfirmation } from "./useConfirmation";
 import { type Item, kinds, statuses, priority, validate } from "./model";
 export default function Editor({
   item,
@@ -16,8 +17,8 @@ export default function Editor({
 }) {
   const [v, set] = useState(item),
     [error, warn] = useState(""),
-    [busy, wait] = useState(false),
-    [confirm, ask] = useState(false);
+    [busy, wait] = useState(false);
+  const confirmation = useConfirmation();
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     modal.current?.showModal();
@@ -78,6 +79,7 @@ export default function Editor({
   return (
     <dialog
       ref={modal}
+      aria-labelledby="record-editor-title"
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
@@ -92,7 +94,7 @@ export default function Editor({
         }}
       >
         <div className="row">
-          <h2>
+          <h2 id="record-editor-title">
             {existing ? "Edit" : "New"} {v.kind.toLowerCase()}
           </h2>
           <button
@@ -229,10 +231,24 @@ export default function Editor({
               type="button"
               disabled={busy}
               className="danger"
-              onClick={() => (confirm ? act(remove) : ask(true))}
+              onClick={async (e) => {
+                const accepted = await confirmation.ask(
+                  {
+                    title: "Delete " + v.kind.toLowerCase() + "?",
+                    description:
+                      "Permanently delete “" +
+                      v.title +
+                      "” from this workspace? This cannot be undone.",
+                    confirmLabel: "Delete record",
+                    destructive: true,
+                  },
+                  e.currentTarget,
+                );
+                if (accepted) await act(remove);
+              }}
             >
               <Trash2 />
-              {confirm ? "Confirm delete" : "Delete"}
+              Delete
             </button>
           )}
           <button className="primary" disabled={busy}>
@@ -240,6 +256,7 @@ export default function Editor({
           </button>
         </div>
       </form>
+      {confirmation.dialog}
     </dialog>
   );
 }

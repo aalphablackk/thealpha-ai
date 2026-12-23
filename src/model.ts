@@ -121,7 +121,7 @@ export const safeLink = (s: string) => {
   }
 };
 export const hasKey = (s: string) =>
-  /(?:gsk_|sk-fish-|gh[pousr]_|github_pat_|sk-proj-)[a-z0-9_-]{10,}/i.test(s);
+  /(?:gsk_|sk-fish-|sk-or-v1-|gh[pousr]_|github_pat_|sk-proj-|AIza)[a-z0-9_-]{10,}/i.test(s);
 export function validate(i: Item) {
   if (!i.title.trim() || i.title.length > 240)
     return "Enter a title of up to 240 characters.";

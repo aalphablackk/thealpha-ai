@@ -69,3 +69,18 @@ The production entry bundle is about 252 kB compressed. The optional model runti
 - [ ] Test a real phone keyboard, landscape mode, long CV text, browser storage restrictions and export file handling.
 
 Keep production credentials out of the test suite. Record the tested SHA again if implementation files change.
+
+
+## Phase 2 review evidence
+
+`npm run check` has 48 passing tests (32 baseline and 16 Phase 2 tests), both TypeScript checks, and a Vite build. Model-provider and speech tests use synthetic responses/fake speech. Actual loopback Vite routes accepted fake provider metadata, denied cross-origin and missing-Origin POSTs, denied an unexpected Host, rejected invalid provider, and did not expose fake keys in the served client module. The optional compiled-UI DOM smoke harness verified demo entry, explicit provider selection, streamed completion/cancel, automatic call follow-ups, mute/resume, interruption, local wake and termination with fake APIs. See [Phase 2 handoff](PHASE-2-CONVERSATION.md) for commands and real-device acceptance; these are not live mic, live provider, Firebase deployment or acoustic barge-in results.
+
+
+### Phase 2 local-review regressions
+
+58 automated tests pass, both TypeScript checks and production build pass. The compiled JSDOM mock verifies app modal Cancel/Confirm, Escape, Tab and focus restoration; private spoken questions/answers do not enter persisted chat; explicit share-last/share-current do; a typed exchange is saved and the call resumes; voice selection/preview uses the chosen URI; mocked microphone energy cancels playback before recognition reopens; spoken hang-up ends without a provider call. Native model prompt sessions are destroyed per request, and unknown echo-cancellation support declines acoustic interruption. Physical microphone, voice quality, real echo suppression/leading words and browser modal focus remain device checks. The owner independently reported a locally configured cloud-model response during review; no provider key or live provider call was used in the automated suite.
+
+
+### Automatic call interruption + fixed-shell review
+
+62 tests pass, both TypeScript checks and production build pass. Compiled UI mock checks start-call preflight capture release, readiness *before* speech, automatic quieter mocked voice interruption without clicking, compact core/call surface placement and composer preservation, continued typed/private-call/sharing/hang-up and modal behavior. CSS regression checks viewport boundary, flex scroll and fixed-in-flow controls. Explicit-only share parser rejects ordinary and discussion questions. This evidence is simulated audio, not a substitute for the owner's microphone/headphone/echo and mobile visual retest.

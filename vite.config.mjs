@@ -1,0 +1,39 @@
+import { defineConfig, loadEnv } from "vite";
+import { configuredProviders, modelChat } from "./worker/modelGateway.ts";
+import { Readable } from "node:stream";
+export default defineConfig(({mode}) => {
+  const config = loadEnv(mode, process.cwd(), "");
+  let requests = 0, date = "";
+  return {
+    server: { fs: { deny: [".env", ".env.*", "**/.env*", "**/.dev.vars*", "*.{crt,pem,key}", "**/.git/**", "**/*serviceAccount*.json", "**/*firebase-adminsdk*.json"] }},
+    plugins: [{
+    name: "alpha-local-model-gateway",
+    configureServer(server) {
+      server.middlewares.use("/__alpha/model", async (req,res) => {
+        const loopback = ["127.0.0.1","::1","::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
+        const host = /^((localhost|127\.0\.0\.1):\d+)$/.test(req.headers.host || "");
+        const origin = "http://" + req.headers.host;
+        if (!loopback || !host || (req.headers.origin && req.headers.origin !== origin) || (req.method === "POST" && req.headers.origin !== origin)) {
+          res.writeHead(403).end("Forbidden"); return;
+        }
+        const controller = new AbortController();
+        res.once("close", () => controller.abort());
+        let reply;
+        try {
+          if (req.method === "GET" && req.url === "/providers") reply = Response.json(configuredProviders(config));
+          else if (req.url === "/chat" && req.method === "POST") {
+            const request = new Request(origin + req.url, {method:"POST", headers:req.headers, body:Readable.toWeb(req), duplex:"half", signal:controller.signal});
+            reply = await modelChat(request, config, async () => {
+              const today = new Date().toISOString().slice(0,10);
+              if (date !== today) { date = today; requests = 0; }
+              if (requests >= 30) return false;
+              requests++; return true;
+            });
+          } else reply = Response.json({error:"Unknown model route."},{status:404});
+          res.writeHead(reply.status, {...Object.fromEntries(reply.headers), "Cache-Control":"no-store"});
+          if (reply.body) Readable.fromWeb(reply.body).on("error",()=>res.destroy()).pipe(res); else res.end();
+        } catch { if (!res.headersSent) res.writeHead(500); res.end(); }
+      });
+    },
+  }] };
+});

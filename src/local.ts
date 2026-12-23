@@ -1,3 +1,4 @@
+import { capabilityAnswer, type CapabilityContext } from "./capabilities.ts";
 export type Task = { name: string; done: boolean };
 export function duration(value: number) {
   const n = Math.max(0, Math.ceil(value / 1000));
@@ -12,7 +13,8 @@ export function command(
   end: number,
   now = new Date(),
   alarmActive = false,
-): { answer: string; tasks?: Task[]; end?: number } | null {
+  capabilities: CapabilityContext = {},
+): { answer: string; speechAnswer?: string; tasks?: Task[]; end?: number } | null {
   const raw = input
     .replace(/^(?:hey\s+)?\b(?:the )?alpha(?: ai)?\b[,.! ]*/i, "")
     .trim()
@@ -40,11 +42,10 @@ export function command(
     )
   )
     return { answer: "I’m The Alpha Ai. What can I help you with?" };
-  if (/^(help|commands|what can you do|show commands)$/.test(q))
-    return {
-      answer:
-        "Try “find jobs”, “show my matches”, “daily briefing”, “add task review my project”, “show tasks”, “complete task 1” or “set a timer for 10 minutes”. Try “add topic calculus” or “summarise this section”. Enable on-device AI for open-ended questions.",
-    };
+  if (/^(how are you|how are you doing|how.s it going|how do you do)$/.test(q))
+    return { answer: "I’m here and ready to help. How’s your day going?" };
+  if (/^(help|commands|what can you do|show commands|what can you help me with|what are your capabilities|tell me what you can do)$/.test(q))
+    return capabilityAnswer(capabilities);
   if (
     /^(?:(?:give me |show me |read )?(?:my |a |the )?(?:daily |morning |today.s )?(?:briefing|overview)|brief me|plan my day)$/.test(
       q,
