@@ -106,3 +106,6 @@ The first local review requested ordinary chat bubbles for memory and a settings
 
 ### Phase 3 public evidence expansion
 The next review adds distinct no-key GitHub README and Crossref scholarly metadata tools, alongside existing repository and Wikipedia lookups, using the same registry and chat bubbles. See [Phase 3 review instructions](PHASE-3-MEMORY-RESEARCH.md#next-review-slice--explicit-public-projectdocument-and-academic-evidence). GitHub README verified against the real public repository; Crossref timed out from this development environment and remains a real-network owner check. Output links are constrained, and untrusted automatic URLs are defanged. Do not treat results as verified source code operation or paper findings. No key, dependency, Firebase rule, production deployment or merge change.
+
+## Phase 4 — dedicated browser companion
+This review branch stacks on the Phase 3 review. Added optional locally token-paired isolated headed Chromium navigation, explicit approval in ordinary chat/settings, read-only exact-host destination constraints, session-only private preview and one-way manual takeover. See [Phase 4 review](PHASE-4-BROWSER-COMPANION.md) for setup/retest. 113 automated tests, both TS checks, production build and compiled simulated UI completed; live headed browser/device acceptance remains open. No merge/deployment.
