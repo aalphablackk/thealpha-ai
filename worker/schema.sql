@@ -19,3 +19,25 @@ CREATE TABLE IF NOT EXISTS model_quota (
  uid TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL,
  PRIMARY KEY(uid,day)
 );
+
+-- Owner-authorized read-only background tasks. A claim and a revision protect
+-- against duplicate cron attempts, stale results and cancellation races.
+CREATE TABLE IF NOT EXISTS automation_tasks (
+  uid TEXT NOT NULL,
+  id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('reminder', 'github-watch')),
+  label TEXT NOT NULL,
+  repo TEXT,
+  interval_hours INTEGER,
+  due_at INTEGER NOT NULL,
+  next_at INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('scheduled','paused','completed','cancelled')),
+  revision TEXT NOT NULL,
+  claim TEXT,
+  lease_until INTEGER,
+  last_attempt_at INTEGER,
+  last_result TEXT,
+  error TEXT,
+  PRIMARY KEY (uid, id)
+);
+CREATE INDEX IF NOT EXISTS automation_due ON automation_tasks(uid,status,next_at,lease_until);
