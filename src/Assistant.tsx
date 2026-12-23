@@ -35,6 +35,8 @@ import { makeMemory, memoryIntent, matchingFacts, localMemoryContext } from "./m
 import { createPublicConversation } from "./publicConversation";
 import { createToolRegistry, formatResearch } from "./toolRegistry";
 import { githubResearch } from "./githubResearch";
+import { githubReadmeResearch } from "./githubReadmeResearch";
+import { paperResearch } from "./paperResearch";
 import { referenceResearch } from "./referenceResearch";
 import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
 import {acquireProcessedInput,supportsRecognitionTrack,voiceInputError} from "./voiceInput";
@@ -147,7 +149,7 @@ export default function Assistant({
   const [publicContext] = useState(createPublicConversation);
   const [publicCallContext] = useState(createPublicConversation);
   const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
-  const [registry] = useState(() => createToolRegistry([githubResearch(),referenceResearch()]));
+  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubResearch(), referenceResearch(), paperResearch()]));
   const [toolVersion, updateTools] = useState(0);
   useEffect(() => () => registry.close(), [registry]);
 

@@ -179,10 +179,15 @@ export function createToolRegistry(initial: ReadTool[] = []) {
   };
 }
 
-// Markdown is rendered safely; escape all untrusted field text and construct URLs
-// from the validated allowlisted path, never from model text or provider instructions.
+// Escape untrusted field text and prevent GFM from auto-linking raw addresses.
+// Only the separately validated source URLs should become research links.
 const plain = (value: string) =>
-  value.replace(/[\\`*_{}\[\]()#+\-.!<>|]/g, "\\$&").replace(/[\r\n]+/g, " ");
+  value
+    .replace(/\b(https?):\/\//gi, "$1[:]//")
+    .replace(/\bwww\./gi, "www[.]")
+    .replace(/@/g, "[@]")
+    .replace(/[\\`*_{}\[\]()#+\-.!<>|&]/g, "\\$&")
+    .replace(/[\r\n]+/g, " ");
 export function formatResearch(result: ToolResult) {
   return [
     "## " + plain(result.title),

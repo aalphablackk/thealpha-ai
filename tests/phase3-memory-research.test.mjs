@@ -238,7 +238,7 @@ test("second public reference adapter routes without special chat code; strict s
       url: "https://en.wikipedia.org/?curid=233488",
     },
   ]);
-  assert.match(formatResearch(result), /Machine learning uses data & algorithms/);
+  assert.match(formatResearch(result), /Machine learning uses data \\& algorithms/);
   assert.doesNotMatch(formatResearch(result), /searchmatch/);
   await assert.rejects(
     registry.run(request.id, "email@example.com"),

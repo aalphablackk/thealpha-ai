@@ -1,7 +1,7 @@
 import { hasKey } from "./model.ts";
 import type { ReadTool, ToolResult } from "./toolRegistry.ts";
 
-function validateTopic(input: string) {
+export function validateTopic(input: string) {
   const topic = input.trim();
   if (
     !topic ||

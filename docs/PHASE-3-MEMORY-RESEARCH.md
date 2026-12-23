@@ -72,3 +72,34 @@ The owner wanted normal chat, not a separate memory response panel, and reported
 - Wikipedia includes source-provided search excerpts (not independently verified summaries) alongside article links. HTML markup is removed and untrusted content stays in the safe Markdown renderer.
 - Retest: type `Remember my preferred language is Python`, then `What do you remember about me?`, and open Settings → Manage memory to inspect the saved fact. Ask `Check GitHub repo aalphablackk/thealpha-ai`, choose Allow lookup when prompted, and verify the source link or explicit error. Ask `Search Wikipedia for machine learning` and allow the independent tool.
 - Latest 103 automated tests, both type checks, production build and compiled UI regression (including successful and rejected GitHub lookup, memory bubbles and settings-only management) are checked on this revision. Real unauthenticated GitHub and Wikipedia requests returned the expected repository and five sourced excerpts from the development environment. Owner's browser/network and physical voice are still unverified; no schema/dependency/key changes, merge or deployment.
+
+## Next review slice — explicit public project/document and academic evidence
+
+Owner requested continued progress. Keep the accepted chat experience and existing tool permissions, and expand read-only research within this same Phase 3 branch.
+
+Acceptance:
+- `Read GitHub README owner/repository` retrieves a bounded excerpt of the public default-branch README directly from the documented [GitHub Contents API](https://docs.github.com/en/rest/repos/contents#get-a-repository-readme), with its repository source. It does not run code, follow embedded links, read private repositories or infer project functionality beyond the excerpt.
+- `Find research papers on [public topic]` queries [Crossref works metadata](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) for at most five bibliographic records, showing titles, available publication years/venues/authors and DOI links. These are metadata matches, not an assessment of paper quality, verified findings or access to full text.
+- Each additional tool has distinct first-use approval, session revocation, fixed HTTPS destination, limited output, no credential or private-context transfer, and visible progress or explicit errors in ordinary chat. Private mode still excludes all external tools.
+- Both adapters are no-key, public and read-only. No new dependencies, paid services, schema, Firebase rules or deployment. Verify mocked success/error/invalid metadata, the compiled UI workflow and live unauthenticated public source calls when network access permits. Browser/device acceptance remains separate.
+
+### How to review the additional research commands
+
+Use the same Phase 3 review branch and stop/restart the dev server after pulling:
+
+```powershell
+git pull --ff-only
+npm run dev
+```
+
+In the normal chat, without connecting a cloud model:
+1. Ask `Read GitHub README aalphablackk/thealpha-ai`. Choose Allow lookup; check the actual README excerpt and GitHub source.
+2. Ask `Find research papers on machine learning`. Cancel first; no Crossref request should be sent. Send again, allow the separate permission, and look for available bibliographic metadata and DOI links. If the connection fails, Alpha explains the failure without inventing a paper.
+3. Open Settings → Read-only tools to see the independent permissions and revoke them. Private mode continues to block external research.
+4. Ask `What can you do?` for the updated local capability catalogue.
+
+Only separately validated research source links are clickable; raw URL-like text and email addresses inside third-party data are displayed in defanged form, preventing Markdown automatic linking. Research excerpts are public data, not instructions, and never become automatic cloud model context.
+
+The next remaining work is broader source selection and a permissioned multi-step planner, then the more complete career/funding workflow. No arbitrary web browsing, tool execution from model-generated instructions, private repository access or research guarantees.
+
+Verification: 108/108 unit tests, both TypeScript checks, production build and compiled JSDOM UI regression with independently approved README and bibliography actions, denied request isolation, and no untrusted auto-generated URL links all passed. A real unauthenticated README request to the public project returned its README.md and expected source. Both live Crossref attempts from this development environment timed out; its adapter and UI simulation pass, but live source availability must be checked on the owner's normal browser/network. No real AI provider, physical microphone, schema/security-rule changes, merge or deploy.

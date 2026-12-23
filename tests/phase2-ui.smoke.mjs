@@ -193,6 +193,18 @@ w.fetch = async (url, init = {}) => {
     assert.equal(new URL(url).searchParams.get("srsearch"),"Machine learning");
     return Response.json({query:{search:[{pageid:233488,title:"Machine learning",snippet:"Machine learning uses data."}]}});
   }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/readme") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    const excerpt = "# Project sample\nLocal API setup. https://evil.example and www.bad.example https&#58;//encoded.example";
+    return Response.json({type:"file",name:"README.md",encoding:"base64",size:Buffer.byteLength(excerpt),content:Buffer.from(excerpt).toString("base64")});
+  }
+  if (url.startsWith("https://api.crossref.org/works?")) {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    assert.equal(new URL(url).searchParams.get("query.bibliographic"),"edge computing");
+    return Response.json({status:"ok",message:{items:[{DOI:"10.1234/sample",title:["Edge research"],published:{"date-parts":[[2025]]},"container-title":["Journal X"]}]}});
+  }
   if (url === "https://api.github.com/repos/octocat/Hello-World") {
     researchRequests.push(url);
     assert.equal(init.credentials,"omit");
@@ -423,6 +435,26 @@ confirmButton("Allow lookup").click();
 await until(()=>w.document.querySelector("a[href='https://en.wikipedia.org/?curid=233488']")&&input().value==="","reference result link");
 assert.equal(researchRequests.length,3);assert.equal(requests.length,beforeMemoryRequests);
 assert.match(w.document.querySelector(".answers").textContent,/Machine learning uses data/);
+// New read-only sources get independent consent; results stay in ordinary chat.
+type("Read GitHub README octocat/Hello-World");click("Send");
+await until(()=>confirmation(),"independent README approval");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://github.com/octocat/Hello-World#readme']")&&input().value==="","README source");
+assert.match(w.document.querySelector(".answers").textContent,/Local API setup/);
+assert.ok(![...w.document.querySelectorAll(".answers a")].some(a=>/evil\.example|bad\.example|encoded\.example/.test(a.href)));
+assert.equal(researchRequests.length,4);
+type("Find research papers on edge computing");click("Send");
+await until(()=>confirmation(),"independent paper approval");
+confirmButton("Cancel").click();
+await until(()=>!confirmation()&&!button("Send").disabled,"paper lookup denied");
+assert.equal(researchRequests.length,4);
+click("Send");
+await until(()=>confirmation(),"paper approval repeated");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://doi.org/10.1234/sample']")&&input().value==="","DOI result");
+assert.match(w.document.querySelector(".answers").textContent,/Edge research/);
+assert.equal(researchRequests.length,5);
+assert.equal(requests.length,beforeMemoryRequests);
 const beforeMarkdown=countNow();
 responseMode="markdown";
 type("Explain ML roadmap");
@@ -837,6 +869,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context exclusion, ordinary session-only memory chat, Settings-only management, no cloud leak, visible research success/failure and sourced excerpts, independent tool consent/denial, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context exclusion, ordinary session-only memory chat, Settings-only management, no cloud leak, visible research success/failure, README excerpts and sourced DOI metadata, independent tool consent/denial, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();
