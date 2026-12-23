@@ -20,9 +20,11 @@ import {
   collection,
   getDocsFromServer,
   writeBatch,
+  runTransaction,
   terminate,
 } from "firebase/firestore";
 import { blank } from "../src/model.ts";
+import { freshWorkspaceCopies, stageFreshWorkspaceCopies } from "../src/workspaceBackup.ts";
 test("Auth, reset, verification, private records and isolation", async (t) => {
   const app = initializeApp({
     projectId: "demo-alpha",
@@ -50,6 +52,20 @@ test("Auth, reset, verification, private records and isolation", async (t) => {
   await batch.commit();
   const ref = doc(items, records[0].id);
   assert.equal((await getDocsFromServer(items)).size, 6);
+  // New Phase 6 restore flow: create fresh copy in an owner-only transaction.
+  const proposed = [{...records[0], title:"Restored private record"}];
+  const copies = freshWorkspaceCopies(proposed,records);
+  const restore = sameOwner => runTransaction(db, tx => stageFreshWorkspaceCopies(copies,
+    sameOwner, async id => (await tx.get(doc(items,id))).exists(),
+    item => tx.set(doc(items,item.id),item)));
+  await restore(()=>auth.currentUser?.uid===user.uid);
+  assert.equal((await getDocsFromServer(items)).size,7);
+  const restored=doc(items,copies[0].id);
+  assert.equal((await getDocFromServer(restored)).data().title,"Restored private record");
+  assert.equal((await getDocFromServer(ref)).data().title,records[0].title);
+  await assert.rejects(restore(()=>auth.currentUser?.uid===user.uid),/already in use/);
+  assert.equal((await getDocFromServer(restored)).data().title,"Restored private record");
+
   await assert.rejects(setDoc(ref, { ...records[0], extra: true }), {
     code: "permission-denied",
   });
@@ -83,6 +99,9 @@ test("Auth, reset, verification, private records and isolation", async (t) => {
   );
   await assert.rejects(getDocFromServer(ref), { code: "permission-denied" });
   await assert.rejects(getDocsFromServer(items), { code: "permission-denied" });
+  // Server rules remain authoritative even if client-side owner check is bypassed in this test.
+  await assert.rejects(restore(()=>true), {code:"permission-denied"});
+
   await assert.rejects(getDocFromServer(chat), {code: "permission-denied"});
   await assert.rejects(getDocFromServer(memory), {code:"permission-denied"});
   await assert.rejects(getDocsFromServer(collection(db, "users", user.uid, "chatTurns")), {code: "permission-denied"});
