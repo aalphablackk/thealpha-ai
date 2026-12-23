@@ -95,3 +95,14 @@ Owner reports text replies now behaving well and has deferred physical voice che
 
 ### Noise-aware voice review
 Owner reported fan interference and wants natural spoken interruption. Actual recognition now optionally uses a constrained microphone track on supported desktop Chromium, with confirmed-settings status and local signal meter, bounded no-speech/finalization feedback and cancellation cleanup. Calibrate ambient fan level before playback; local sustained-energy interruption opens the next speech turn automatically. Actual acoustic performance and wake availability remain unverified. See [Windows and fan retest](PHASE-2-CONVERSATION.md#real-device-windows-verification). No paid service, remote wake or recording added.
+
+## 23 December: staged release and Phase 3
+
+Owner approved Phase 2 promotion; main is 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d (PR #4). Physical voice tests and refinements live on feature/phase-2-voice-validation; app voice remains experimental. Current branch feature/phase-3-memory-research adds owner-controlled memory, public-only session context and read-only tool registry with GitHub/Wikipedia references. Review [Phase 3 handoff](PHASE-3-MEMORY-RESEARCH.md) before editing. No merge or deploy of Phase 3.
+
+### Phase 3 owner feedback: keep research and memory conversational
+
+The first local review requested ordinary chat bubbles for memory and a settings-only manager, and reported a silent GitHub lookup. The review branch now includes session-only memory replies in the existing transcript, a collapsed Manage memory section, visible read-only lookup progress and failure responses, and Wikipedia search excerpts. No API keys or Firebase rules changed. See [latest owner retest](PHASE-3-MEMORY-RESEARCH.md#owner-review-refinement--23-december). Broader research planning and real-device voice acceptance remain outstanding. Same PR #5, no merge or deploy.
+
+### Phase 3 public evidence expansion
+The next review adds distinct no-key GitHub README and Crossref scholarly metadata tools, alongside existing repository and Wikipedia lookups, using the same registry and chat bubbles. See [Phase 3 review instructions](PHASE-3-MEMORY-RESEARCH.md#next-review-slice--explicit-public-projectdocument-and-academic-evidence). GitHub README verified against the real public repository; Crossref timed out from this development environment and remains a real-network owner check. Output links are constrained, and untrusted automatic URLs are defanged. Do not treat results as verified source code operation or paper findings. No key, dependency, Firebase rule, production deployment or merge change.

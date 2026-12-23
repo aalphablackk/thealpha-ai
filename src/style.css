@@ -1333,3 +1333,16 @@ pre {
   font-size: 12px;
 }
 .conversation .recognition-input > small { font-size: 11px; }
+
+/* Phase 3: local facts and explicit research permissions. */
+.memory-panel {display:grid;gap:.65rem;padding:1rem 0;border-top:1px solid var(--line, #35434a);}
+.memory-form {display:grid;gap:.5rem;}
+.memory-form textarea {min-height:4rem;resize:vertical;}
+.memory-list {list-style:none;padding:0;margin:0;display:grid;gap:.75rem;max-height:18rem;overflow:auto;}
+.memory-list li {padding:.75rem;border:1px solid var(--line, #35434a);border-radius:.6rem;}
+.memory-list li p {white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0;}
+.private-mode-indicator {flex-shrink:0;opacity:.85;}
+
+.session-turn-note {flex-basis:100%;opacity:.72;font-size:11px;}
+
+.memory-settings > summary {cursor:pointer;font-weight:600;padding:.6rem 0;}

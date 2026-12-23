@@ -10,6 +10,8 @@ const dom = new JSDOM(html, {
   pretendToBeVisual: true,
 });
 const w = dom.window;
+const researchRequests = [];
+let researchFailure = false;
 const requests = [],
   recognitions = [],
   spoken = [];
@@ -186,6 +188,29 @@ w.fetch = async (url, init = {}) => {
       { id: "cloudflare", name: "Cloudflare Workers AI", model: "@cf/openai/gpt-oss-20b" },
       { id: "openrouter", name: "OpenRouter (free)", model: "openrouter/free" },
     ]);
+  if (url.startsWith("https://en.wikipedia.org/w/api.php?")) {
+    researchRequests.push(url);
+    assert.equal(new URL(url).searchParams.get("srsearch"),"Machine learning");
+    return Response.json({query:{search:[{pageid:233488,title:"Machine learning",snippet:"Machine learning uses data."}]}});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/readme") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    const excerpt = "# Project sample\nLocal API setup. https://evil.example and www.bad.example https&#58;//encoded.example";
+    return Response.json({type:"file",name:"README.md",encoding:"base64",size:Buffer.byteLength(excerpt),content:Buffer.from(excerpt).toString("base64")});
+  }
+  if (url.startsWith("https://api.crossref.org/works?")) {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    assert.equal(new URL(url).searchParams.get("query.bibliographic"),"edge computing");
+    return Response.json({status:"ok",message:{items:[{DOI:"10.1234/sample",title:["Edge research"],published:{"date-parts":[[2025]]},"container-title":["Journal X"]}]}});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    if (researchFailure) return new Response("",{status:403});
+    return Response.json({private:false,full_name:"octocat/Hello-World",default_branch:"master",open_issues_count:4,stargazers_count:2,language:"JavaScript",description:"A public sample"});
+  }
   if (url === "/__alpha/model/chat") {
     const body = JSON.parse(init.body);
     requests.push(body);
@@ -355,9 +380,81 @@ await until(()=>!button("Send").disabled,"help ready");
 click("Send");
 await until(()=>countNow()===beforeHelp+1 && input().value==="", "structured help answer");
 const helpPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
-assert.deepEqual([...helpPanel.querySelectorAll("h2")].map(h=>h.textContent),["Learn & create","Stay organized","Career & study","Voice and chat","Still in development"]);
+assert.deepEqual([...helpPanel.querySelectorAll("h2")].map(h=>h.textContent),["Learn & create","Stay organized","Memory & research","Career & study","Voice and chat","Still in development"]);
 assert.match(helpPanel.textContent,/Groq/);
 assert.equal(requests.length,beforeHelpProvider);
+// Private memory never becomes a saved chat turn or a public model payload.
+const beforeMemoryCount=countNow(), beforeMemoryRequests=requests.length;
+type("Remember my project name is PRIVATE_MEMORY_SENTINEL");
+click("Send");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Saved to private memory"),"memory save");
+assert.equal(countNow(),beforeMemoryCount);
+assert.equal(requests.length,beforeMemoryRequests);
+assert.equal(w.document.querySelector(".private-result,.memory-panel"),null);
+assert.ok(w.document.querySelector(".session-turn-note"));
+assert.match(w.localStorage.getItem("alpha.demo.memory.v1"),/PRIVATE_MEMORY_SENTINEL/);
+type("What is my project name?");
+click("Send");await until(()=>[...w.document.querySelectorAll(".answers .markdown-reply")].at(-1)?.textContent.includes("PRIVATE_MEMORY_SENTINEL"),"private recall");
+assert.equal(requests.length,beforeMemoryRequests);
+type("private: Explain my project");
+click("Send");await until(()=>w.document.body.textContent.includes("This request stays on your device"),"private model unavailable honestly");
+assert.equal(requests.length,beforeMemoryRequests);
+type("Check GitHub repo octocat/Hello-World");click("Send");
+await until(()=>confirmation(),"read-only approval");
+confirmButton("Allow lookup").click();await until(()=>countNow()===beforeMemoryCount+1&&input().value==="","source-linked actual result fixture");
+assert.equal(researchRequests.length,1);assert.equal(requests.length,beforeMemoryRequests);
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World']"));
+// Failed lookup is a visible conversation reply, not a pretend successful result.
+researchFailure = true;
+type("Check GitHub repo octocat/Hello-World");click("Send");
+await until(()=>[...w.document.querySelectorAll(".answers .markdown-reply")].at(-1)?.textContent.includes("GitHub's public request limit"),"GitHub failure in chat");
+assert.equal(countNow(),beforeMemoryCount+1);
+assert.equal(requests.length,beforeMemoryRequests);
+researchFailure = false;
+click("AI model settings");await until(()=>button("Revoke"),"tool permission shown");
+click("Revoke");await until(()=>!button("Revoke"),"tool permission revoked");
+const memorySetting = w.document.querySelector(".memory-settings");
+assert.equal(memorySetting.open,false);
+memorySetting.querySelector("summary").click();
+assert.equal(memorySetting.open,true);
+assert.match(w.document.querySelector(".memory-list").textContent,/PRIVATE_MEMORY_SENTINEL/);
+click("Edit");
+const memoryValue=await until(()=>w.document.querySelector('[aria-label="Memory value"]')?.value==="PRIVATE_MEMORY_SENTINEL"&&w.document.querySelector('[aria-label="Memory value"]'),"memory edit form");
+Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype,"value").set.call(memoryValue,"PRIVATE_MEMORY_SENTINEL_EDITED");
+memoryValue.dispatchEvent(new w.Event("input",{bubbles:true}));click("Update memory");
+await until(()=>w.document.querySelector(".memory-list").textContent.includes("PRIVATE_MEMORY_SENTINEL_EDITED"),"memory updated");
+click("Back to chat");
+type("Search Wikipedia for Machine learning");click("Send");
+await until(()=>confirmation(),"independent reference permission");
+confirmButton("Cancel").click();
+await until(()=>!confirmation(),"reference denied");
+assert.equal(researchRequests.length,2);
+await until(()=>!button("Send").disabled,"reference ready after deny");
+click("Send");await until(()=>confirmation(),"reference permission again");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://en.wikipedia.org/?curid=233488']")&&input().value==="","reference result link");
+assert.equal(researchRequests.length,3);assert.equal(requests.length,beforeMemoryRequests);
+assert.match(w.document.querySelector(".answers").textContent,/Machine learning uses data/);
+// New read-only sources get independent consent; results stay in ordinary chat.
+type("Read GitHub README octocat/Hello-World");click("Send");
+await until(()=>confirmation(),"independent README approval");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://github.com/octocat/Hello-World#readme']")&&input().value==="","README source");
+assert.match(w.document.querySelector(".answers").textContent,/Local API setup/);
+assert.ok(![...w.document.querySelectorAll(".answers a")].some(a=>/evil\.example|bad\.example|encoded\.example/.test(a.href)));
+assert.equal(researchRequests.length,4);
+type("Find research papers on edge computing");click("Send");
+await until(()=>confirmation(),"independent paper approval");
+confirmButton("Cancel").click();
+await until(()=>!confirmation()&&!button("Send").disabled,"paper lookup denied");
+assert.equal(researchRequests.length,4);
+click("Send");
+await until(()=>confirmation(),"paper approval repeated");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://doi.org/10.1234/sample']")&&input().value==="","DOI result");
+assert.match(w.document.querySelector(".answers").textContent,/Edge research/);
+assert.equal(researchRequests.length,5);
+assert.equal(requests.length,beforeMemoryRequests);
 const beforeMarkdown=countNow();
 responseMode="markdown";
 type("Explain ML roadmap");
@@ -367,6 +464,7 @@ await until(()=>confirmation(),"Gemini detailed first-use consent");
 confirmButton("Connect provider").click();
 await until(() => countNow()===beforeMarkdown+1 && input().value==="", "Markdown answer saved");
 assert.equal(requests.at(-1).provider,"gemini");
+assert.ok(!JSON.stringify(requests.at(-1)).includes("PRIVATE_MEMORY_SENTINEL"));
 const markdownPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
 assert.equal(markdownPanel.querySelector("h2").textContent,"Roadmap");
 assert.equal(markdownPanel.querySelector("table th").textContent,"Goal");
@@ -444,6 +542,13 @@ const beforeFallback=requests.length;
 click("Send");
 await until(()=>countNow()===beforeMarkdown+4 && input().value==="", "fallback answered");
 assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini","cloudflare","openrouter"]);
+assert.ok(requests.every(r=>!JSON.stringify(r).includes("PRIVATE_MEMORY_SENTINEL")));
+click("AI model settings");
+await until(()=>w.document.querySelector(".memory-list"),"saved memory remains after cloud fallbacks");
+click("Delete");await until(()=>confirmation(),"memory deletion confirmation");
+confirmButton("Delete memory").click();await until(()=>!w.document.querySelector(".memory-list"),"memory deleted");
+assert.equal(JSON.parse(w.localStorage.getItem("alpha.demo.memory.v1")).length,0);
+click("Back to chat");
 assert.match(w.document.querySelector(".assistant .hint").textContent,/Reply from OpenRouter/);
 responseMode="large-batch";
 type("Give me a test answer");
@@ -552,7 +657,7 @@ await until(() => recognitions.length === 3, "resume");
 recognitions[2].hear("hello how are you");
 await until(() => spoken.length === 2, "second speech", 5000);
 assert.equal(historyCount(), initialHistory);
-assert.ok(requests.at(-1).messages.some((m) => m.content === "show tasks"));
+assert.ok(!requests.at(-1).messages.some((m) => m.content === "show tasks"),"previous private spoken turn must not leak");
 await until(
   () =>
     bargeStarts > bargeStops &&
@@ -684,7 +789,7 @@ assert.ok(recognitions.at(-1).inputTrack);
 rms=0.015;
 recognitions.at(-1).hear("Explain this briefly");
 await until(()=>spoken.length===beforeFilteredSpoken+2,"follow-up after barge-in",5000);
-assert.ok(requests.at(-1).messages.some(m=>m.content==="show tasks"),"private call context remains available");
+assert.ok(!requests.at(-1).messages.some(m=>m.content==="show tasks"),"private call history is not sent to a public cloud provider");
 click("End call");
 await until(()=>button("Start voice call"),"filtered call ended");
 await wait(300);
@@ -764,6 +869,6 @@ await until(
   "career profile removed",
 );
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context exclusion, ordinary session-only memory chat, Settings-only management, no cloud leak, visible research success/failure, README excerpts and sourced DOI metadata, independent tool consent/denial, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();

@@ -93,3 +93,22 @@
 - Owner reports speech not recognized in a noisy environment, wants spoken barge-in during Alpha playback. Actual recognition used default browser capture; new foreground processed audio track on supported Chromium now receives browser noise/echo/gain constraints, local level meter and confirmed-settings status. Browser default remains labelled fallback, local wake unchanged.
 - Measured ambient calibration before playback, bounded no-transcript/finalization recovery, track cleanup on every terminal state. Real fan, recognition and acoustic interruption require owner hardware acceptance; no audio recorded, added charges or deployment.
 - 95/95 tests plus Worker/frontend types, production build and compiled JSDOM simulated calls passed, confirming conditioned track use, steady fan ignored, speech-energy barge-in, private context and full track release. Actual acoustic speech/wake remains user device acceptance.
+
+## 23 December 2026 · Phase 3 first review
+
+- Owner approved Phase 2 release independently of acoustic tests. Main merged PR #4 at 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d; dedicated voice branch preserves the exact tested implementation with a real-device checklist.
+- Phase 3 started from that main baseline. Implemented explicit owner memory (save/read/edit/delete/disable/export), UID-scoped Firestore rules, separate private request and ephemeral public context, and schema-validated session-authorized read-only registry. GitHub and Wikimedia reference adapters use fixed public sources, not model-generated citations. No paid dependencies or new keys.
+- 103 automated tests, frontend/Worker checks, production build, local Firebase emulator isolation and compiled UI simulation passed; actual public API lookups succeeded. Physical device voice, signed-in live Firebase/browser and full research planner remain open. See [Phase 3 review](PHASE-3-MEMORY-RESEARCH.md).
+
+### 23 December — Phase 3 local-review refinement
+
+- Baseline `871d6f5`, PR #5. Owner reported memory confirmations/recall appearing as a separate interface and GitHub producing no visible response; Wikipedia produced links.
+- Moved ephemeral private replies into the normal transcript without including them in persistence or model context; memory administration remains in a collapsed Settings section. Source lookups show progress and explicit failure/denial as ordinary chat replies; public adapter recognizes repository commands and URLs, and Wikipedia adds sanitized excerpts.
+- Ran 103 tests, TypeScript/Worker check, production build, compiled simulated UI including success/failure/independent consent; live public GitHub and Wikipedia adapter calls returned results. No production deployment, cloud model, physical mic or owner browser retest.
+
+### 23 December — Phase 3 additional public evidence tools
+
+- Owner requested continued progress in parallel with the opportunity tracker. Started from verified PR #5 remote head `8172e49` in a separate checkout, preserving the earlier checkout and main/voice-validation.
+- Added public GitHub README excerpt and Crossref bibliographic DOI metadata searches using separate, bounded, no-key sessions. Explicit commands route to fixed read-only destinations and use the existing permission dialog, visible progress, source-bearing normal chat, and revocation. Raw untrusted address/URL-like text is defanged before Markdown rendering, preventing GFM automatic links outside validated sources.
+- Real unauthenticated GitHub README lookup returned the expected public The Alpha AI README. Crossref requests from this environment timed out; mocked valid/invalid/rate-limit results tested, and actual browser-network acceptance remains outstanding. No private information, external AI inference, dependency, billing, data-model or deploy change.
+- Final verification: 108/108 unit tests passed, Worker and frontend TypeScript checks and production build succeeded, and compiled JSDOM UI smoke passed (independent source consent, denial, README and DOI links and blocked untrusted automatic links, plus prior regression flows). This is simulated UI evidence, not live browser/mic or Crossref network acceptance.
