@@ -44,12 +44,16 @@ test("actual loopback HTTP endpoint requires origin, host and token, rejects unk
 test("managed browser isolates temporary context, handles manual takeover and permits no automatic preview or reopen until closed",async()=>{
   let closed=0, removed=0, captures=0;
   let page={goto:async()=>({ok:()=>true}),url:()=>"https://github.com/",title:async()=>"GitHub",isClosed:()=>false,screenshot:async()=>{captures++;return Buffer.from("jpeg")}};
-  const context={route:async()=>{},newPage:async()=>page,unrouteAll:async()=>{removed++}};
+  let socketHandler, socketClosed=0, socketConnected=0;
+  const context={route:async()=>{},routeWebSocket:async(_pattern,handler)=>{socketHandler=handler},newPage:async()=>page,unrouteAll:async()=>{removed++}};
+  const socket={close:async()=>{socketClosed++},connectToServer:()=>{socketConnected++}};
   const browser=createBrowser(new Set(["github.com"]),{resolve:async()=>[{address:"140.82.112.4"}],
     launch:async()=>({newContext:async options=>{assert.equal(options.acceptDownloads,false);assert.equal(options.serviceWorkers,"block");return context;},close:async()=>{closed++}})});
   assert.equal((await browser.open("https://github.com/")).title,"GitHub");
+  await socketHandler(socket);assert.equal(socketClosed,1);assert.equal(socketConnected,0);
   assert.equal((await browser.preview()).jpeg,Buffer.from("jpeg").toString("base64"));assert.equal(captures,1);
   assert.equal((await browser.takeover()).state,"manual");assert.equal(removed,1);
+  await socketHandler(socket);assert.equal(socketClosed,1);assert.equal(socketConnected,1);
   await assert.rejects(browser.preview(),/No automatic/);await assert.rejects(browser.open("https://github.com/"),/owner controls/);
   assert.equal(captures,1);assert.equal((await browser.close()).state,"closed");assert.equal(closed,1);
   page={...page,url:()=>"https://evil.example/"};
@@ -76,7 +80,7 @@ test("automatic browser route aborts off-host, writes and redirects without cont
   let handler, fetched=0, aborted=0, fulfilled=0;
   const page={goto:async()=>({ok:()=>true}),url:()=>"https://github.com/",title:async()=>"GitHub",isClosed:()=>false};
   const browser=createBrowser(new Set(["github.com"]),{resolve:async()=>[{address:"140.82.112.4"}],
-    launch:async()=>({newContext:async()=>({route:async(_pattern,fn)=>{handler=fn},newPage:async()=>page}),close:async()=>{}})});
+    launch:async()=>({newContext:async()=>({route:async(_pattern,fn)=>{handler=fn},routeWebSocket:async()=>{},newPage:async()=>page}),close:async()=>{}})});
   await browser.open("https://github.com/");
   const check=(url,method,status)=>handler({
     request:()=>({url:()=>url,method:()=>method}),
@@ -88,5 +92,18 @@ test("automatic browser route aborts off-host, writes and redirects without cont
   await check("https://github.com/redirect","GET",302);
   await check("https://github.com/read","GET",200);
   assert.equal(fetched,2);assert.equal(aborted,3);assert.equal(fulfilled,1);
+  await browser.close();
+});
+
+
+test("closed preview page is not presented as an open verified browser",async()=>{
+  let isClosed=false;
+  const page={goto:async()=>({ok:()=>true}),url:()=>"https://github.com/",title:async()=>"GitHub",isClosed:()=>isClosed};
+  const browser=createBrowser(new Set(["github.com"]),{resolve:async()=>[{address:"140.82.112.4"}],
+    launch:async()=>({newContext:async()=>({route:async()=>{},routeWebSocket:async()=>{},newPage:async()=>page}),close:async()=>{}})});
+  await browser.open("https://github.com/");
+  isClosed=true;
+  assert.equal(browser.status().state,"closed");
+  await assert.rejects(browser.preview(),/No automatic preview/);
   await browser.close();
 });

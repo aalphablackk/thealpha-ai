@@ -23,7 +23,11 @@ export function createBrowser(allowed, { launch, resolve } = {}) {
     state = blank();
     return state;
   }
-  function status() { return { ...state }; }
+  function status() {
+    if (!manual && state.state === "open" && (!page || page.isClosed()))
+      state = blank();
+    return { ...state };
+  }
 
   async function open(input) {
     if (manual) throw Error("The owner controls this window. Close it before starting another preview.");
@@ -56,6 +60,13 @@ export function createBrowser(allowed, { launch, resolve } = {}) {
           if (response.status() >= 300 && response.status() < 400) return await route.abort();
           return await route.fulfill({ response });
         } catch { await route.abort().catch(() => {}); }
+      });
+      // HTTP request routing alone does not cover WebSockets. Block preview
+      // sockets before any pages exist; allow normal connections only after
+      // the owner deliberately takes manual control of this isolated context.
+      await context.routeWebSocket("**/*", async socket => {
+        if (manual) socket.connectToServer();
+        else await socket.close();
       });
       page = await context.newPage();
       const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 20000 });

@@ -6,6 +6,7 @@ import {
   onSnapshot,
   writeBatch,
   deleteDoc,
+  runTransaction,
 } from "firebase/firestore";
 import {
   LayoutDashboard,
@@ -64,6 +65,8 @@ import { useCareer } from "./career/useCareer";
 import { describe } from "./career/search";
 import type { Intent } from "./conversation";
 import Assistant from "./Assistant";
+import WorkspaceBackupPanel from "./WorkspaceBackupPanel";
+import { freshWorkspaceCopies, parseStoredWorkspaceRecords, stageFreshWorkspaceCopies } from "./workspaceBackup";
 const icons = [
   LayoutDashboard,
   GraduationCap,
@@ -273,6 +276,38 @@ export default function Workspace({
       localStorage.setItem(demoKey, JSON.stringify(next));
       set(next);
     }
+  }
+  async function restoreWorkspace(incoming: Item[]) {
+    wait(true);
+    try {
+      if (backend && user) {
+        if (!navigator.onLine || state !== "Synced")
+          throw Error("Wait until the signed-in workspace is synced before restoring.");
+        if (backend.auth.currentUser?.uid !== user.uid)
+          throw Error("The active account changed. Open the backup again in your account.");
+        const copies = freshWorkspaceCopies(incoming, items);
+        if (!copies.length) return 0;
+        const ref = (id: string) => doc(backend.db, "users", user.uid, "items", id);
+        // Read all fresh IDs first, then atomically create only if none already exist.
+        await runTransaction(backend.db, transaction => stageFreshWorkspaceCopies(
+          copies,
+          () => backend.auth.currentUser?.uid === user.uid,
+          async id => (await transaction.get(ref(id))).exists(),
+          item => transaction.set(ref(item.id), item),
+        ));
+        return copies.length;
+      }
+      // Read the latest demo snapshot, not a possibly stale render's state.
+      // Invalid stored data must not be overwritten by a backup import.
+      const raw = localStorage.getItem(demoKey);
+      const current = raw === null ? items : parseStoredWorkspaceRecords(raw);
+      const copies = freshWorkspaceCopies(incoming, current);
+      if (!copies.length) return 0;
+      const next = [...copies, ...current];
+      localStorage.setItem(demoKey, JSON.stringify(next));
+      set(next);
+      return copies.length;
+    } finally { wait(false); }
   }
   async function remove(i: Item) {
     if (backend && user && !navigator.onLine)
@@ -988,22 +1023,16 @@ export default function Workspace({
                   Send verification email
                 </button>
               )}
+              <WorkspaceBackupPanel
+                items={items}
+                disabled={loading || (Boolean(user) && state !== "Synced")}
+                destination={user ? "Your signed-in workspace" : "This local demo"}
+                download={download}
+                restore={restoreWorkspace}
+              />
               <p>
-                Export all six sections as a JSON backup. Your file can contain
-                private information.
-              </p>
-              <button
-                className="primary"
-                onClick={() =>
-                  download("alpha-backup.json", JSON.stringify(items, null, 2))
-                }
-              >
-                <Download />
-                Export records
-              </button>
-              <p>
-                Chat history is temporary. Save useful replies as notes before
-                signing out. Timers require an open tab.
+                Workspace backups exclude chat history and private memory.
+                Timers require an open tab.
               </p>
             </>
           )
