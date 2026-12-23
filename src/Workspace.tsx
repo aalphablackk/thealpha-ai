@@ -59,6 +59,7 @@ import {
 import { fetchProject } from "./github";
 import Editor from "./Editor";
 import CareerPanel from "./career/CareerPanel";
+import AutomationPanel from "./automation/AutomationPanel";
 import { useCareer } from "./career/useCareer";
 import { describe } from "./career/search";
 import type { Intent } from "./conversation";
@@ -463,6 +464,7 @@ export default function Workspace({
         <div className={"layout " + (chatHome ? "chat-layout" : "")}>
           {!chatHome && (
             <section className="content">
+              {area === 3 && <AutomationPanel key={user?.uid ?? "demo"} user={user} />}
               {area === 4 && (
                 <CareerPanel
                   career={career}

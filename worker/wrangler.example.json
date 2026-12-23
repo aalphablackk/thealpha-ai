@@ -6,6 +6,7 @@
     "FIREBASE_PROJECT_ID": "replace-project-id",
     "APP_ORIGIN": "https://replace-project-id.web.app",
     "MODEL_OWNER_UID": "",
+    "AUTOMATION_OWNER_UID": "",
     "GROQ_MODEL": "",
     "GEMINI_MODEL": "",
     "CLOUDFLARE_MODEL": "@cf/openai/gpt-oss-20b",
