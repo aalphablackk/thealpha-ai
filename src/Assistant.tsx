@@ -61,6 +61,8 @@ import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, 
 import {
   askProvider,
   getProviders,
+  getPaidBudget,
+  type PaidBudgetStatus,
   type ProviderOption,
 } from "./modelClient";
 import { createTimerAlert } from "./timerAlert";
@@ -131,10 +133,17 @@ export default function Assistant({
   const [providerStatus, setProviderStatus] = useState(
     "Checking configured providers…",
   );
-  const [providerChoice, setProviderChoice] = useState(() => localStorage.getItem("provider." + uid) ?? "auto");
+  // Never restore a paid selection when opening a new app session.
+  const [providerChoice, setProviderChoice] = useState(() => {
+    const choice = localStorage.getItem("provider." + uid);
+    return choice === "openai" ? "auto" : choice ?? "auto";
+  });
+  const [paidBudget,setPaidBudget] = useState<PaidBudgetStatus | null>(null);
+  const [paidBudgetUnavailable,setPaidBudgetUnavailable] = useState(false);
+  const paidCallApproved = useRef(false);
   const [routingMode,setRoutingMode] = useState(() => localStorage.getItem("routing."+uid)==="priority"?"priority":"smart");
   const provider = resolveProvider(providerChoice, providers);
-  const fallbackIds = providers.map(p=>p.id);
+  const fallbackIds = providers.filter(p=>!p.paid && p.id!=="openai").map(p=>p.id);
   const providerName = (id:string) => providers.find(p => p.id === id)?.name ?? id;
   const fallbackNames = fallbackIds.map(providerName).join(", ");
   const consented = useRef(new Set<string>());
@@ -162,15 +171,16 @@ export default function Assistant({
   function selectProvider(choice: string) {
     publicContext.clear(); publicCallContext.clear();
     setProviderChoice(choice);
-    localStorage.setItem("provider." + uid, choice);
+    localStorage.setItem("provider." + uid, choice === "openai" ? "auto" : choice);
+    paidCallApproved.current = false;
   }
   async function approveProvider(id:string, trigger?: HTMLElement) {
     const selected = providers.find(p => p.id === id);
     return confirmation.ask({
-      title: "Connect " + (selected?.name ?? "cloud provider") + "?",
-      description: "Only send non-sensitive public questions. Your current question and up to six earlier completed public cloud chat turns from this session may be sent. Saved memory, saved history and prior private calls are excluded. Public call context is a separate opt-in. Use Private mode or prefix private: for confidential or personal requests. Provider privacy and billing terms apply."
+      title: id === "openai" ? "Connect paid OpenAI for this session?" : "Connect " + (selected?.name ?? "cloud provider") + "?",
+      description: (id === "openai" ? "This is a paid API, separate from ChatGPT Plus. Alpha uses a conservative estimated USD monthly budget and never chooses OpenAI automatically. Billing may differ from Alpha estimates; check your OpenAI account. Paid selection lasts this app session. Voice uses browser speech recognition and playback, not native OpenAI audio. " : "") + "Only send non-sensitive public questions. Your current question and up to six earlier completed public cloud chat turns from this session may be sent. Saved memory, saved history and prior private calls are excluded. Public call context is a separate opt-in. Use Private mode or prefix private: for confidential or personal requests. Provider privacy and billing terms apply."
         + (id === "cloudflare" ? " Confirm your account remains on Workers Free; Alpha cannot verify your plan." : id === "openrouter" ? " Only free routes are allowed. The router may send content to an upstream model provider under its privacy terms." : ""),
-      confirmLabel: "Connect provider",
+      confirmLabel: id === "openai" ? "Allow paid OpenAI" : "Connect provider",
       focusFallback: settingsButton.current,
     }, trigger);
   }
@@ -373,6 +383,7 @@ export default function Assistant({
   }
   function endCall(message = "Call ended. Your microphone is off.") {
     callLife.end();
+    paidCallApproved.current = false;
     setCallMuted(false);
     interruptedQuestion.current = "";
     restartAfterInterrupt.current = false;
@@ -382,18 +393,29 @@ export default function Assistant({
     modelRequest.current?.abort();
     tip(message);
   }
+  async function refreshPaidBudget() {
+    try {
+      const next = await getPaidBudget(backend);
+      if (mounted.current) { setPaidBudget(next); setPaidBudgetUnavailable(false); }
+    } catch {
+      if (mounted.current) { setPaidBudget(null); setPaidBudgetUnavailable(true); }
+    }
+  }
   async function refreshProviders() {
     setProviderStatus("Checking configured providers…");
     try {
       const next = await getProviders(backend);
       if (!mounted.current) return;
       setProviders(next);
+      if (next.some(p=>p.id==="openai")) void refreshPaidBudget();
+      else {setPaidBudget(null);setPaidBudgetUnavailable(false);}
       consented.current.clear();
+      paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       setProviderStatus(
         next.length
-          ? "Automatic can use Gemini for detailed prompts and Groq for quick conversation. Confirm each cloud provider before use."
+          ? "Automatic uses configured free providers only. OpenAI must be chosen manually. Confirm each cloud provider before use."
           : "No cloud provider configured. Local models and commands still work.",
       );
     } catch (e) {
@@ -654,6 +676,7 @@ export default function Assistant({
       llm.current = e;
       setEngine(e);
       consented.current.clear();
+      paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       selectProvider("");
@@ -920,6 +943,15 @@ export default function Assistant({
           }
           consented.current.add(selected);
         }
+        if (selected === "openai" && beganInCall && !paidCallApproved.current) {
+          const allowed = await confirmation.ask({
+            title:"Allow paid OpenAI text replies in this call?",
+            description:"Your non-sensitive spoken questions are transcribed by browser speech services. Alpha sends text to OpenAI and reads responses through browser playback. Each cloud turn consumes the separate API budget. No native OpenAI audio is used. Ending the call cancels this permission.",
+            confirmLabel:"Allow this paid call", focusFallback:settingsButton.current,
+          });
+          if (!allowed || !mounted.current || !callLife.isActive()) { tip("Paid call request not sent."); return; }
+          paidCallApproved.current = true;
+        }
         const request = new AbortController();
         modelRequest.current = request;
         setCloud(request);
@@ -930,7 +962,7 @@ export default function Assistant({
           configured: providers, consented: consented.current, signal: request.signal,
           ask: (id, onText) => {
             receivedProvider=id;
-            return askProvider(backend,id,payload,onText,request.signal);
+            return askProvider(backend,id,payload,onText,request.signal,id==="openai" && providerChoice==="openai" && consented.current.has(id));
           },
           onText: (text) => {
             if (!privateVoice && mounted.current && !request.signal.aborted) {
@@ -1033,6 +1065,7 @@ export default function Assistant({
       if (!restartAfterInterrupt.current && !keepCallAfterCancel.current)
         callLife.end();
     } finally {
+      if (receivedProvider==="openai") void refreshPaidBudget();
       modelRequest.current = null;
       currentQuestion.current = "";
       inFlight.current = false;
@@ -1050,7 +1083,7 @@ export default function Assistant({
     }
   }
   function continuationProvider(previous:PartialReply) {
-    return providerChoice==="auto" && previous.provider && providers.some(p=>p.id===previous.provider)
+    return providerChoice==="auto" && previous.provider && previous.provider!=="openai" && providers.some(p=>p.id===previous.provider)
       ? previous.provider : provider;
   }
   async function continueReply(previous:PartialReply) {
@@ -1072,10 +1105,10 @@ export default function Assistant({
       stop();
       // Even a previously approved provider needs explicit cross-provider
       // consent for the failed answer's text and original question.
-      if (target!==previous.provider || !consented.current.has(target)) {
+      if (target==="openai" || target!==previous.provider || !consented.current.has(target)) {
         const allowed=await confirmation.ask({
           title:"Continue with "+providerName(target)+"?",
-          description:"Alpha will send your original question and up to 3,200 characters of the unfinished answer to "+providerName(target)+". The provider may have different data and billing terms. No other provider will receive this continuation. Confirm that your selected account remains free-only.",
+          description:"Alpha will send your original question and up to 3,200 characters of the unfinished answer to "+providerName(target)+". The provider may have different data and billing terms. No other provider will receive this continuation." + (target==="openai" ? " This consumes your paid OpenAI API budget." : " Confirm that your selected account remains free-only."),
           confirmLabel:"Continue response",focusFallback:settingsButton.current,
         });
         if(!allowed||!mounted.current)return;
@@ -1092,7 +1125,7 @@ export default function Assistant({
         combined=mergeContinuation(previous.a,raw,true);
         if(combined!==previous.a)latestProvider=target;
         setPartial({...previous,a:combined,provider:latestProvider,failed:false});
-      },control.signal);
+      },control.signal,target==="openai" && providerChoice==="openai" && consented.current.has(target));
       if(control.signal.aborted||!mounted.current)throw Error("Continuation cancelled.");
       combined=mergeContinuation(previous.a,answer);
       if(combined===previous.a)throw Error("The model repeated the previous text. Try again or choose a different approved provider.");
@@ -1106,6 +1139,7 @@ export default function Assistant({
         ? "Continuation cancelled. Your incomplete answer is still here."
         : (error as Error).message);
     } finally {
+      if(target==="openai") void refreshPaidBudget();
       modelRequest.current=null;
       currentQuestion.current="";
       inFlight.current=false;
@@ -1146,6 +1180,7 @@ export default function Assistant({
       setEngine(null);
       selectProvider("");
       consented.current.clear();
+      paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       expand(false);
@@ -1280,6 +1315,7 @@ export default function Assistant({
     }
   }
   function beginCall(fromWake?: WakeLanguage) {
+    paidCallApproved.current = false;
     if (
       busy ||
       inFlight.current ||
@@ -1765,7 +1801,7 @@ export default function Assistant({
                 }
               }}
             >
-              <option value="auto">Automatic (choose from configured providers)</option>
+              <option value="auto">Automatic (free providers only)</option>
               <option value="">None (local only)</option>
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1775,6 +1811,18 @@ export default function Assistant({
             </select>
           </label>
           <small role="status">{providerStatus}</small>
+          {providers.some(p=>p.id==="openai") && <div className="paid-budget">
+            <strong>Optional OpenAI API · estimated monthly usage</strong>
+            {paidBudget ? <>
+              <small>UTC month {paidBudget.month}: ${(paidBudget.reportedMicro/1e6).toFixed(4)} reported estimate
+                {" + "}${(paidBudget.reservedMicro/1e6).toFixed(4)} reserved / ${(paidBudget.limitMicro/1e6).toFixed(2)} limit.
+                {" "}Available estimate: ${(Math.max(0,paidBudget.limitMicro-paidBudget.reportedMicro-paidBudget.reservedMicro)/1e6).toFixed(4)}.</small>
+              <small>{paidBudget.inputTokens.toLocaleString()} input / {paidBudget.outputTokens.toLocaleString()} output tokens reported;
+                {" "}{paidBudget.settled} of {paidBudget.requests} paid requests reconciled. Missing usage stays reserved.</small>
+            </> : <small>{paidBudgetUnavailable ? "Budget unavailable. Paid requests fail closed." : "Checking budget…"}</small>}
+            <button type="button" className="link" disabled={busy} onClick={()=>void refreshPaidBudget()}>Refresh paid usage</button>
+            <small>Separate paid API, no automatic fallback. Estimates exclude other API projects or devices and are not a platform hard cap. Native OpenAI audio and billable tools aren't enabled.</small>
+          </div>}
           {providerChoice==="auto" && <label>
             Automatic routing
             <select aria-label="Automatic routing" value={routingMode} disabled={busy}
@@ -1821,7 +1869,7 @@ export default function Assistant({
           <small>
             API keys and model IDs stay in .env.local or Worker secrets,
             never in chat or browser storage. The app limits requests; provider
-            free limits and billing settings still apply.
+            free limits and billing settings still apply. OpenAI paid usage requires a separate operator opt-in and manual selection.
           </small>
           <h3>Data & tools</h3>
           <label><input type="checkbox" checked={privateMode} disabled={busy}

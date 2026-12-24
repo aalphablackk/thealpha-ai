@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { automationRoute, runAutomationDue } from "./automation.ts";
-import { configuredProviders, modelChat, type ModelEnv } from "./modelGateway.ts";
+import { configuredProviders, modelChat, openAIBudgetStatus, type ModelEnv } from "./modelGateway.ts";
+import { d1PaidBudget } from "./openaiBudget.ts";
 import {
   fetchBoards,
   nextRun,
@@ -154,6 +155,7 @@ export async function route(req: Request, env: Env, verify = identify) {
       // The owner's provider keys are never exposed to other Firebase users.
       if (!env.MODEL_OWNER_UID || uid !== env.MODEL_OWNER_UID) return json({error:"Model access is not enabled for this account."},403);
       if (path === "/model/providers" && req.method === "GET") return json(configuredProviders(env));
+      if (path === "/model/budget" && req.method === "GET") return json(await openAIBudgetStatus(env, d1PaidBudget(env.DB,uid)));
       if (path === "/model/chat" && req.method === "POST") {
         const response = await modelChat(req, env, async () => {
           const day = new Date().toISOString().slice(0,10);
@@ -161,7 +163,7 @@ export async function route(req: Request, env: Env, verify = identify) {
             "INSERT INTO model_quota(uid,day,count) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<30 RETURNING count"
           ).bind(uid,day).first();
           return !!row;
-        });
+        }, fetch, d1PaidBudget(env.DB,uid));
         return new Response(response.body,{status:response.status,headers:{...headers,"Content-Type":response.headers.get("Content-Type") || "application/json"}});
       }
       return json({error:"Unknown model route."},404);

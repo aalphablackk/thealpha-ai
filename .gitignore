@@ -20,3 +20,5 @@ functions/lib/
 .wrangler/
 worker/wrangler.json
 .dev.vars*
+
+.alpha-paid-budget*

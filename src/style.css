@@ -1348,3 +1348,13 @@ pre {
 .memory-settings > summary {cursor:pointer;font-weight:600;padding:.6rem 0;}
 
 .companion-preview { display: block; width: min(100%, 960px); height: auto; border-radius: 8px; object-fit: contain; }
+
+.paid-budget {
+  display: grid;
+  gap: .4rem;
+  padding: .75rem;
+  margin: .65rem 0;
+  border: 1px solid currentColor;
+  border-radius: .65rem;
+}
+.paid-budget small { display: block; }

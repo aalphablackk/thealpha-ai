@@ -11,7 +11,10 @@
     "GEMINI_MODEL": "",
     "CLOUDFLARE_MODEL": "@cf/openai/gpt-oss-20b",
     "CLOUDFLARE_FREE_PLAN_CONFIRMED": "false",
-    "OPENROUTER_MODEL": "openrouter/free"
+    "OPENROUTER_MODEL": "openrouter/free",
+    "OPENAI_PAID_ENABLED": "false",
+    "OPENAI_MODEL": "gpt-6-luna",
+    "OPENAI_MONTHLY_BUDGET_USD": "15"
   },
   "triggers": { "crons": ["*/5 * * * *"] },
   "d1_databases": [

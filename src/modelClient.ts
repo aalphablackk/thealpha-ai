@@ -3,7 +3,8 @@ import type { ChatMessage } from "./modelHistory";
 export { modelHistory } from "./modelHistory";
 import type { Backend } from "./firebase";
 import { ProviderRequestError } from "./providerFallback";
-export type ProviderOption = { id: string; name: string; model: string };
+export type ProviderOption = { id: string; name: string; model: string; paid?: boolean };
+export type PaidBudgetStatus = {month:string;limitMicro:number;reportedMicro:number;reservedMicro:number;inputTokens:number;outputTokens:number;requests:number;settled:number};
 function endpoint() {
   const value = import.meta.env.VITE_MODEL_WORKER_URL?.trim();
   if (value) {
@@ -35,8 +36,17 @@ export async function getProviders(backend: Backend | null): Promise<ProviderOpt
   if (!Array.isArray(data)) throw Error("Invalid provider list.");
   return data.filter(x => x && typeof x.id === "string" && typeof x.name === "string" && typeof x.model === "string");
 }
-export async function askProvider(backend: Backend | null, provider: string, messages: ChatMessage[], onText: (text:string)=>void, signal: AbortSignal) {
-  const res = await request("/chat", backend, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({provider,messages}), signal });
+export async function getPaidBudget(backend: Backend | null): Promise<PaidBudgetStatus | null> {
+  const res = await request("/budget",backend,{signal:AbortSignal.timeout(10000)});
+  const data = await res.json();
+  if (data === null) return null;
+  if (!data || typeof data !== "object" || !/^\d{4}-\d{2}$/.test(data.month) ||
+    !["limitMicro","reportedMicro","reservedMicro","inputTokens","outputTokens","requests","settled"].every(key=>Number.isSafeInteger(data[key]) && data[key]>=0)) throw Error("Invalid paid budget response.");
+  return data;
+}
+export async function askProvider(backend: Backend | null, provider: string, messages: ChatMessage[], onText: (text:string)=>void, signal: AbortSignal, paidOptIn = false) {
+  if (provider === "openai" && !paidOptIn) throw Error("Select and approve paid OpenAI manually.");
+  const res = await request("/chat", backend, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({provider,messages,...(provider === "openai" ? {paidOptIn:true} : {})}), signal });
   if (!res.body) throw Error("No response stream.");
   return readModelStream(res.body, onText, signal);
 }

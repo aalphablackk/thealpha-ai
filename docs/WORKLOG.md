@@ -128,3 +128,10 @@
 - Browser companion defense in depth: deny WebSockets in automatic preview, allow manual owner control only following takeover, and do not claim a closed page as open. Mock browser regressions pass; actual headed browser remains owner acceptance.
 - 129/129 combined automated tests, Worker/frontend TypeScript, production build, full app plus targeted Automation Centre and backup settings compiled UI simulations passed. Added owner restore collision/cross-account test to disposable Firebase integration suite; temporary CLI install was stopped when it did not finish in the review window, so that new emulator scenario is still pending. No live data.
 - Final real device/browser/provider, closed-tab cron, account sync and release/rollback verification require owner review. Main unchanged; no deploy or paid services.
+
+## 2026-12-24 — Optional OpenAI review
+
+- Added server-side Responses streaming with a priced text-only allowlist, explicit opt-in, no automatic paid fallback, and no native OpenAI audio.
+- Added local persistent and owner-scoped D1 monthly estimated-use ledgers, preflight reservation, reported token settlement and visible usage. Uncertain usage is retained rather than refunded. The budget is not a universal billing guarantee.
+- Verified 137 automated tests, Worker typecheck, production build, and a synthetic local Vite HTTP smoke (including origin rejection, explicit consent, text streaming and ledger). No real API calls or deployment.
+- Documented exact local setup, model price reference, voice limitations and future acceptance in [OPENAI-OPTIONAL-PROVIDER.md](OPENAI-OPTIONAL-PROVIDER.md).
