@@ -41,3 +41,13 @@ CREATE TABLE IF NOT EXISTS automation_tasks (
   PRIMARY KEY (uid, id)
 );
 CREATE INDEX IF NOT EXISTS automation_due ON automation_tasks(uid,status,next_at,lease_until);
+
+-- Optional paid OpenAI text estimates, no prompts, credentials or responses.
+-- A reservation remains counted if usage is unavailable. UTC month reset.
+CREATE TABLE IF NOT EXISTS openai_budget (
+  uid TEXT NOT NULL, month TEXT NOT NULL,
+  reported INTEGER NOT NULL, reserved INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+  requests INTEGER NOT NULL, settled INTEGER NOT NULL,
+  PRIMARY KEY(uid,month)
+);

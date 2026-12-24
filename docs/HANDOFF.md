@@ -115,3 +115,7 @@ Automation Centre adds owner-allowlisted D1-backed one-shot reminders and bounde
 
 ## Phase 6 — release hardening review slice
 Stacked after Phase 5. Added bounded versioned owner-controlled workspace backup, strict validation, explicit restore-copy confirmation, fresh IDs, duplicate detection, and owner-scoped collision-checking Firestore transactions. Added WebSocket blocking in automatic browser preview and closed-page status correctness. See [Phase 6 review](PHASE-6-RELEASE-HARDENING.md). 129 tests, both type checks, production build, full-app and two targeted UI simulations passed. Firebase emulator scenario for owner restore and cross-account denial is added but not yet run (temporary CLI install did not finish in review window). Real hardware, deployed account, Firebase and Worker operations remain acceptance gates. No merge, billing or deployment.
+
+## Optional OpenAI provider review (after Phase 6)
+
+Separate stacked branch `feature/openai-optional-provider`, based on `feature/phase-6-release-hardening`. No merge or deployment. Read [setup, privacy, budget and code walkthrough](OPENAI-OPTIONAL-PROVIDER.md). Free providers remain the automatic default; paid OpenAI is explicit and disabled by default. Mocked gateway/ledger tests, local HTTP smoke, TypeScript and build pass. Owner acceptance requires a private API key, deliberately enabled API billing and a real-device trial. Native OpenAI Realtime remains separate.

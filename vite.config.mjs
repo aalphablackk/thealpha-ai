@@ -1,11 +1,13 @@
 import { defineConfig, loadEnv } from "vite";
-import { configuredProviders, modelChat } from "./worker/modelGateway.ts";
+import { configuredProviders, modelChat, openAIBudgetStatus } from "./worker/modelGateway.ts";
 import { Readable } from "node:stream";
+import { localPaidBudget } from "./server/localPaidBudget.mjs";
 export default defineConfig(({mode}) => {
   const config = loadEnv(mode, process.cwd(), "");
   let requests = 0, date = "";
+  const paidBudget = localPaidBudget(process.cwd());
   return {
-    server: { fs: { deny: [".env", ".env.*", "**/.env*", "**/.dev.vars*", "*.{crt,pem,key}", "**/.git/**", "**/*serviceAccount*.json", "**/*firebase-adminsdk*.json"] }},
+    server: { fs: { deny: [".env", ".env.*", "**/.env*", "**/.alpha-paid-budget*", "**/.dev.vars*", "*.{crt,pem,key}", "**/.git/**", "**/*serviceAccount*.json", "**/*firebase-adminsdk*.json"] }},
     plugins: [{
     name: "alpha-local-model-gateway",
     configureServer(server) {
@@ -21,6 +23,7 @@ export default defineConfig(({mode}) => {
         let reply;
         try {
           if (req.method === "GET" && req.url === "/providers") reply = Response.json(configuredProviders(config));
+          else if (req.method === "GET" && req.url === "/budget") reply = Response.json(await openAIBudgetStatus(config,paidBudget));
           else if (req.url === "/chat" && req.method === "POST") {
             const request = new Request(origin + req.url, {method:"POST", headers:req.headers, body:Readable.toWeb(req), duplex:"half", signal:controller.signal});
             reply = await modelChat(request, config, async () => {
@@ -28,7 +31,7 @@ export default defineConfig(({mode}) => {
               if (date !== today) { date = today; requests = 0; }
               if (requests >= 30) return false;
               requests++; return true;
-            });
+            }, fetch, paidBudget);
           } else reply = Response.json({error:"Unknown model route."},{status:404});
           res.writeHead(reply.status, {...Object.fromEntries(reply.headers), "Cache-Control":"no-store"});
           if (reply.body) Readable.fromWeb(reply.body).on("error",()=>res.destroy()).pipe(res); else res.end();
