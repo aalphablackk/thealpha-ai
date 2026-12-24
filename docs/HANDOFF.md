@@ -119,3 +119,7 @@ Stacked after Phase 5. Added bounded versioned owner-controlled workspace backup
 ## Optional OpenAI provider review (after Phase 6)
 
 Separate stacked branch `feature/openai-optional-provider`, based on `feature/phase-6-release-hardening`. No merge or deployment. Read [setup, privacy, budget and code walkthrough](OPENAI-OPTIONAL-PROVIDER.md). Free providers remain the automatic default; paid OpenAI is explicit and disabled by default. Mocked gateway/ledger tests, local HTTP smoke, TypeScript and build pass. Owner acceptance requires a private API key, deliberately enabled API billing and a real-device trial. Native OpenAI Realtime remains separate.
+
+## Separate native speech-to-speech review
+
+Branch feature/openai-realtime-voice follows optional OpenAI text. [Setup and limitations](OPENAI-NATIVE-VOICE.md): local WebRTC, separate paid consent, single-call ownership, server watchdog and trusted usage sideband. Free call fallback remains. No hosted native route; real API and hardware acceptance pending.

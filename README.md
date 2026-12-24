@@ -45,7 +45,7 @@ Set your preferences in Career Hub. Ask **“Find jobs for me”**, then **“Wh
 
 ## Optional OpenAI (paid, opt-in only)
 
-The separate [OpenAI review branch guide](docs/OPENAI-OPTIONAL-PROVIDER.md) describes the optional server-side Responses API provider. It defaults to disabled; automatic/free fallback never spends OpenAI credit. API billing is independent of ChatGPT Plus. A configurable local/owner-scoped monthly estimate protects against unintended requests but is not a guaranteed billing cap. Existing browser voice uses text replies, not native OpenAI Realtime audio.
+The separate [OpenAI review branch guide](docs/OPENAI-OPTIONAL-PROVIDER.md) describes the optional server-side Responses API provider. It defaults to disabled; automatic/free fallback never spends OpenAI credit. API billing is independent of ChatGPT Plus. A configurable local/owner-scoped monthly estimate protects against unintended requests but is not a guaranteed billing cap. Existing browser voice uses text replies. The separate [experimental native WebRTC voice review](docs/OPENAI-NATIVE-VOICE.md) is local-only, separately opted in, and disabled by default.
 
 ## Cost and boundaries
 

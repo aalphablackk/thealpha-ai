@@ -22,3 +22,5 @@ worker/wrangler.json
 .dev.vars*
 
 .alpha-paid-budget*
+
+.alpha-realtime-active/

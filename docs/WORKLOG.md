@@ -135,3 +135,7 @@
 - Added local persistent and owner-scoped D1 monthly estimated-use ledgers, preflight reservation, reported token settlement and visible usage. Uncertain usage is retained rather than refunded. The budget is not a universal billing guarantee.
 - Verified 137 automated tests, Worker typecheck, production build, and a synthetic local Vite HTTP smoke (including origin rejection, explicit consent, text streaming and ledger). No real API calls or deployment.
 - Documented exact local setup, model price reference, voice limitations and future acceptance in [OPENAI-OPTIONAL-PROVIDER.md](OPENAI-OPTIONAL-PROVIDER.md).
+
+## Experimental native OpenAI speech-to-speech
+
+Added separately enabled local WebRTC and voice dialog with semantic VAD, automatic interruption and requested noise/echo suppression. Shared conservative $1 reservation, sideband usage monitor, two-minute watchdog, count/usage cutoff, server hangup and durable recovery marker. No live paid API/audio testing, deployment or merge.

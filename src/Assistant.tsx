@@ -1,3 +1,4 @@
+import { RealtimeVoice } from "./RealtimeVoice.tsx";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   Volume2,
@@ -1574,6 +1575,7 @@ export default function Assistant({
         <strong>Alpha assistant</strong>
         <div className="tools chat-actions">
           {chatHome ? <>
+            {!call && <RealtimeVoice eligible={!busy&&!mic&&!talk&&!wake&&!privateMode&&!draft.trim()} onOpen={()=>{stopWake();stop();show(false);setActivities(false);}}/>}
             {!call && <button
               ref={startCallButton}
               type="button"
@@ -1821,7 +1823,7 @@ export default function Assistant({
                 {" "}{paidBudget.settled} of {paidBudget.requests} paid requests reconciled. Missing usage stays reserved.</small>
             </> : <small>{paidBudgetUnavailable ? "Budget unavailable. Paid requests fail closed." : "Checking budget…"}</small>}
             <button type="button" className="link" disabled={busy} onClick={()=>void refreshPaidBudget()}>Refresh paid usage</button>
-            <small>Separate paid API, no automatic fallback. Estimates exclude other API projects or devices and are not a platform hard cap. Native OpenAI audio and billable tools aren't enabled.</small>
+            <small>Separate paid API, no automatic fallback. Estimates exclude other API projects or devices and are not a platform hard cap. Native OpenAI audio requires a separate experimental local-only opt-in. Billable tools are not enabled.</small>
           </div>}
           {providerChoice==="auto" && <label>
             Automatic routing
