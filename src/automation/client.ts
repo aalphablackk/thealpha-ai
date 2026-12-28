@@ -13,11 +13,15 @@ export function automationClient(
   origin: string, getToken: () => Promise<string>, send = fetch,
 ) {
   if (!origin || automationOrigin(origin) !== origin) throw Error("Automation service is not configured.");
-  async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  async function request<T>(path: string, method = "GET", body?: unknown, cancellation?: AbortSignal): Promise<T> {
+    const signal = cancellation ? AbortSignal.any([cancellation, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
+    signal.throwIfAborted();
+    const token = await getToken();
+    signal.throwIfAborted();
     const response = await send(origin + "/automation/tasks" + path, {
       method, redirect: "error", credentials: "omit", cache: "no-store",
-      signal: AbortSignal.timeout(15000),
-      headers: { Authorization: "Bearer " + await getToken(), ...(body ? { "Content-Type": "application/json" } : {}) },
+      signal,
+      headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!response.ok) {
@@ -30,10 +34,10 @@ export function automationClient(
     return await response.json() as T;
   }
   return {
-    list: () => request<DurableTask[]>(""),
-    create: (input: TaskInput) => request<DurableTask>("", "POST", input),
-    change: (task: DurableTask, action: TaskAction) =>
-      request<DurableTask>("/" + encodeURIComponent(task.id), "PUT", { action }),
+    list: (signal?: AbortSignal) => request<DurableTask[]>("", "GET", undefined, signal),
+    create: (input: TaskInput, signal?: AbortSignal) => request<DurableTask>("", "POST", input, signal),
+    change: (task: DurableTask, action: TaskAction, signal?: AbortSignal) =>
+      request<DurableTask>("/" + encodeURIComponent(task.id), "PUT", { action }, signal),
     remove: (task: DurableTask) =>
       request<{ removed: boolean }>("/" + encodeURIComponent(task.id), "DELETE"),
   };

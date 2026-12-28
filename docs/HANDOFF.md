@@ -123,3 +123,7 @@ Separate stacked branch `feature/openai-optional-provider`, based on `feature/ph
 ## Separate native speech-to-speech review
 
 Branch feature/openai-realtime-voice follows optional OpenAI text. [Setup and limitations](OPENAI-NATIVE-VOICE.md): local WebRTC, separate paid consent, single-call ownership, server watchdog and trusted usage sideband. Free call fallback remains. No hosted native route; real API and hardware acceptance pending.
+
+## Phase 7 — chat-native durable schedules
+
+Branch `feature/phase-7-chat-automation` stacks on `feature/openai-realtime-voice`. The deterministic local parser and owner-approved chat flow use the existing durable Worker; Activities reads actual status. No model invocation or uncontrolled outside action. [Setup, acceptance and limitations](PHASE-7-CHAT-AUTOMATION.md). 156 tests, both TypeScript checks, production build and two compiled UI simulations pass. Live account, cron, push notifications and device acceptance are not proven. No merge or deployment.

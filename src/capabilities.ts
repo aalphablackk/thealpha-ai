@@ -13,6 +13,7 @@ export function capabilityAnswer({ modelName }: CapabilityContext = {}) {
     "## Stay organized",
     "- Manage task lists, mark tasks complete, summarize your day and set timers that ring until you stop them.",
     "- Try: “Add task review my project” or “Set a timer for 10 minutes”.",
+    "- With your signed-in owner-only Worker, try “Remind me tomorrow at 9am to review my project”, “Watch public GitHub repo octocat/Hello-World every 24 hours”, or “Show automations”. Review and approve writes. Activities shows verified status; no closed-tab notification delivery.",
     "## Memory & research",
     "- Save explicit private facts, edit or delete them in Settings, and recall them without sending them to an AI provider.",
     "- Try: “Remember my preferred language is Python”, “What is my preferred language?” or “Check GitHub repo owner/repository”. Public repository metadata, README excerpts, Wikipedia references and Crossref paper metadata come directly from the source with your approval. Try “Read GitHub README owner/repository”, “Search Wikipedia for machine learning” or “Find research papers on edge computing”.",

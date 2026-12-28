@@ -1,5 +1,5 @@
 import { RealtimeVoice } from "./RealtimeVoice.tsx";
-import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
 import {
   Volume2,
   Mic,
@@ -67,6 +67,9 @@ import {
   type ProviderOption,
 } from "./modelClient";
 import { createTimerAlert } from "./timerAlert";
+import { automationClient, automationOrigin } from "./automation/client";
+import { automationIntent, AUTOMATION_HELP, runAutomationChat } from "./automation/chat";
+import type { TaskInput } from "./automation/tasks";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
 import {
@@ -130,6 +133,18 @@ export default function Assistant({
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
   const [activities, setActivities] = useState(false);
+  const automationService = useMemo(() => {
+    const origin = automationOrigin(import.meta.env.VITE_CAREER_WORKER_URL?.trim());
+    if (!backend || uid === "demo" || !origin) return null;
+    return automationClient(origin, async () => {
+      const owner = backend.auth.currentUser;
+      if (!owner || owner.uid !== uid) throw Error("Sign in again to use durable automation.");
+      const token = await owner.getIdToken();
+      if (backend.auth.currentUser?.uid !== uid) throw Error("The signed-in account changed.");
+      return token;
+    });
+  }, [backend, uid]);
+  const pendingSchedules = useRef(new Map<string, TaskInput>());
   const [providers, setProviders] = useState<ProviderOption[]>([]);
   const [providerStatus, setProviderStatus] = useState(
     "Checking configured providers…",
@@ -780,6 +795,50 @@ export default function Assistant({
       }
       if (/^(?:(?:please|can you|could you|would you)\s+)?(?:remember|forget)\b/i.test(q)) {
         throw Error("For private memory, say Remember my name is …, Remember topic: …, or use the private memory editor in Settings to edit or delete facts.");
+      }
+      // Explicit durable scheduling commands stay out of model requests and
+      // saved chat. The owner must see and approve the exact task before any write.
+      const automation = automationIntent(q);
+      if (automation) {
+        let answer = "";
+        const progress = (a: string) => {
+          if (mounted.current && !privateVoice)
+            setResearchProgress({ id: "automation-progress", q, a, createdAt: Date.now() });
+        };
+        try {
+          if (automation.kind === "help") answer =
+            (automation.reason ? automation.reason + "\n\n" : "") + AUTOMATION_HELP;
+          else if (localOnly) answer = "Private mode blocks requests to the Worker. Disable it only for an explicitly approved non-sensitive schedule or status check.";
+          else if (privateVoice) answer = "Type this automation request so you can review the exact schedule and permissions.";
+          else if (!automationService) answer = "Durable automation requires a signed-in account and your configured owner-only Worker. You can still use local tasks and timers in demo mode. No remote schedule was created.";
+          else {
+            const control = new AbortController();
+            modelRequest.current = control;
+            setCloud(control);
+            answer = await runAutomationChat(automation, {
+              client: automationService, pending: pendingSchedules.current,
+              approve: async decision => {
+                const accepted = await confirmation.ask({ ...decision, focusFallback: settingsButton.current });
+                return accepted && mounted.current && !control.signal.aborted &&
+                  (!beganInCall || callLife.isActive());
+              },
+              progress, receive: () => {}, signal: control.signal,
+            });
+          }
+        } catch (error) {
+          answer = modelRequest.current?.signal.aborted
+            ? "Automation request stopped. Say Show automations to check the actual saved state."
+            : "I couldn't verify your automations. " + (error instanceof Error ? error.message : "The Worker could not be reached.");
+        } finally {
+          if (mounted.current) setResearchProgress(null);
+        }
+        if (mounted.current) {
+          if (!privateVoice) addSessionTurn(q, answer);
+          if (draftLatest.current.trim() === original) compose("");
+          if (callLife.isActive()) say(privateVoice ? "Type that automation request to review it safely." : "I've displayed the automation status in chat.", true, privateVoice);
+        }
+        complete = true;
+        return;
       }
       // Explicit browser commands are local, session-only and never model input.
       const browserUrl = browserIntent(q);
@@ -1540,7 +1599,7 @@ export default function Assistant({
               : "Ready";
   const activityNow = call ? "Voice call · " + callStatus
     : wake ? "Local wake listening"
-      : busy ? "Preparing a response"
+      : researchProgress ? researchProgress.a : busy ? "Preparing a response"
         : mic ? "Listening to voice input"
           : talk ? "Speaking a response"
             : alarm ? "Timer alarm awaiting acknowledgement"
@@ -2044,7 +2103,7 @@ export default function Assistant({
           </button>
         </div>
       )}
-      {chatHome && activities && <ActivityPanel items={items} current={activityNow} history={historyStatus} close={() => setActivities(false)}/>}
+      {chatHome && activities && <ActivityPanel items={items} current={activityNow} history={historyStatus} automation={privateMode ? null : automationService} privateMode={privateMode} close={() => setActivities(false)}/>}
       {!settings && !activities &&
         (last || partial || researchProgress ? (
           <div
