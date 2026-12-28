@@ -17,13 +17,30 @@ class Socket extends EventTarget{
 async function fixture(fn,config={},override={}){
   const root=await mkdtemp(path.join(tmpdir(),"alpha-realtime-")),ledger=localPaidBudget(root),calls=[],callbacks=[];
   let socket;
-  const fetcher=async(url,init)=>{calls.push({url,init});return url.endsWith("/hangup")?new Response(null,{status:200}):new Response(sdp,{status:201,headers:{Location:"/v1/realtime/calls/rtc_mock_123"}});};
+  const fetcher=async(url,init)=>{
+    calls.push({url,init});
+    if(url.endsWith("/hangup")){
+      if(override.hangupDelayMs)await new Promise(resolve=>setTimeout(resolve,override.hangupDelayMs));
+      return new Response(null,{status:200});
+    }
+    return new Response(sdp,{status:201,headers:{Location:"/v1/realtime/calls/rtc_mock_123"}});
+  };
   const options={fetcher,schedule:(fn,ms)=>{callbacks.push({fn,ms});return callbacks.length;},cancel:()=>{},connectSideband:()=>socket=new Socket(),...override};
   const broker=createRealtimeBroker({...env,...config},ledger,root,options);
   try{await fn({root,ledger,calls,callbacks,broker,socket:()=>socket,options});}finally{await broker.close().catch(()=>{});await rm(root,{recursive:true,force:true});}
 }
 const start=(broker,data=offer)=>broker.route("POST","/start",data);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,25));
+async function waitForEnded(broker, timeoutMs=5000){
+  const deadline=Date.now()+timeoutMs;
+  let state;
+  do{
+    state=await(await broker.route("GET","/status")).json();
+    if(state.active===null && state.blocked===false)return state;
+    await wait();
+  }while(Date.now()<deadline);
+  assert.fail("Native call did not finish and clear its reservation marker within the test deadline: "+JSON.stringify(state));
+}
 
 test("native disabled unless separately enabled, budget configured and key exists; no mint route",async()=>{
  for(const config of [{OPENAI_REALTIME_ENABLED:"false"},{OPENAI_PAID_ENABLED:"false"},{OPENAI_API_KEY:""},{OPENAI_MONTHLY_BUDGET_USD:""}]){
@@ -57,8 +74,14 @@ test("trusted sideband usage stops costly calls and deduplicates response IDs",a
   const e={type:"response.done",response:{id:"same",usage:{input_tokens:1000,output_tokens:1000}}};socket().emit(e);socket().emit(e);
   let state=await(await broker.route("GET","/status")).json();assert.equal(state.active.responses,1);assert.equal(state.active.observedMicro,30000);
   socket().emit({type:"response.done",response:{id:"next",usage:{input_tokens:50000,output_tokens:0}}});
-  await wait();state=await(await broker.route("GET","/status")).json();assert.equal(state.active,null);assert.equal(state.latest.responses,2);assert.equal(state.latest.observedMicro,530000);assert.ok(calls.at(-1).url.endsWith("/hangup"));
- });
+  // The cutoff must initiate hangup immediately, even while asynchronous
+  // filesystem cleanup is still completing (Windows may take >25 ms).
+  assert.ok(calls.at(-1).url.endsWith("/hangup"));
+  assert.equal((await start(broker)).status,409);
+  state=await waitForEnded(broker);
+  assert.equal(state.active,null);assert.equal(state.blocked,false);
+  assert.equal(state.latest.responses,2);assert.equal(state.latest.observedMicro,530000);
+ },{}, {hangupDelayMs:100});
 });
 test("monitor failure or browser abort does not expose SDP; hangup attempted",async()=>{
  await fixture(async({broker,calls})=>{const controller=new AbortController();controller.abort();assert.equal((await broker.route("POST","/start",offer,controller.signal)).status,502);assert.ok(calls.at(-1).url.endsWith("/hangup"));});
