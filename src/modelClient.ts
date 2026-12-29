@@ -68,3 +68,31 @@ export async function askProvider(backend: Backend | null, provider: string, mes
   if (!res.body) throw Error("No response stream.");
   return readModelStream(res.body, onText, signal);
 }
+
+
+export type ModelRole = "owner" | "guest" | "none";
+export type Invitation = {id:string;label:string;created_at:number;expires_at:number;redeemed:boolean;redeemed_uid:string|null;redeemed_at:number|null;revoked_at:number|null};
+export async function getModelAccess(backend: Backend | null):Promise<ModelRole> {
+  const response = await request("/access",backend,{signal:AbortSignal.timeout(10000)});
+  const data = await response.json();
+  if (!["owner","guest","none"].includes(data?.role)) throw Error("Access status unavailable.");
+  return data.role;
+}
+export async function listInvitations(backend: Backend | null):Promise<Invitation[]> {
+  const data = await (await request("/invitations",backend,{signal:AbortSignal.timeout(10000)})).json();
+  if (!Array.isArray(data)) throw Error("Invitations unavailable.");
+  return data;
+}
+export async function createInvitation(backend: Backend | null,label:string):Promise<{token:string;expires_at:number}> {
+  const data=await (await request("/invitations",backend,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({label}),signal:AbortSignal.timeout(10000)})).json();
+  if (!/^[a-f0-9]{64}$/.test(data?.token) || !Number.isFinite(data?.expires_at)) throw Error("Invitation could not be verified.");
+  return data;
+}
+export async function revokeInvitation(backend: Backend | null,id:string) {
+  await request("/invitations/"+encodeURIComponent(id),backend,{method:"DELETE",signal:AbortSignal.timeout(10000)});
+}
+export async function redeemInvitation(backend: Backend | null,token:string) {
+  const data=await (await request("/redeem",backend,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token}),signal:AbortSignal.timeout(10000)})).json();
+  if (data?.role !== "owner" && data?.role !== "guest") throw Error("Invitation could not be verified.");
+  return data.role as "owner" | "guest";
+}

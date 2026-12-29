@@ -101,7 +101,8 @@ test("production owner model requests check atomic D1 quota before upstream",asy
   const request=new Request("https://worker.example/model/chat",{method:"POST",headers:{Origin:e.APP_ORIGIN,"Content-Type":"application/json"},body:JSON.stringify(payload)});
   const denied=await route(request,e,async()=>"owner");
   assert.equal(denied.status,429);
-  assert.match(query,/count<30 RETURNING count/);
+  assert.match(query,/SUM\(count\).*<30.*count<\? RETURNING count/);
+  assert.equal(params[3],30);
   assert.equal(params[0],"owner");
 });
 

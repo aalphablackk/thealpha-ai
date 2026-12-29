@@ -12,16 +12,46 @@ import {
 import { connect, type Backend } from "./firebase";
 import Core from "./Core";
 import Workspace from "./Workspace";
+import { redeemInvitation } from "./modelClient";
 import "./style.css";
 
+const inviteStorage = "alpha.pending-invite";
+function pendingInvitation() {
+  const fragment=location.hash.match(/^#invite=([a-f0-9]{64})$/)?.[1];
+  if(fragment) return fragment;
+  try {
+    const stored=sessionStorage.getItem(inviteStorage);
+    return stored && /^[a-f0-9]{64}$/.test(stored) ? stored : "";
+  } catch { return ""; }
+}
 function App() {
   const [backend, set] = useState<Backend | null>(null),
     [user, session] = useState<User | null>(null),
     [demo, preview] = useState(false),
     [loading, load] = useState(true);
+  const [invite,setInvite]=useState(pendingInvitation);
   const [mode, change] = useState("Sign in"),
     [busy, wait] = useState(false),
     [message, notice] = useState("");
+  useEffect(()=>{
+    if(invite){
+      try{sessionStorage.setItem(inviteStorage,invite);}catch{/* page state still holds it */}
+      if(location.hash.startsWith("#invite=")) history.replaceState(null,"",location.pathname+location.search);
+    }
+  },[invite]);
+  function clearInvitation(){
+    setInvite("");
+    try{sessionStorage.removeItem(inviteStorage);}catch{/* best effort */}
+  }
+  async function acceptInvitation(){
+    if(!backend || !user || !invite)return;
+    wait(true);notice("");
+    try{
+      await redeemInvitation(backend,invite);
+      clearInvitation();
+    }catch(e){notice((e as Error).message);}
+    finally{wait(false);}
+  }
   useEffect(() => {
     let cancel = () => {};
     connect()
@@ -87,6 +117,19 @@ function App() {
   if (loading) return <div className="splash">Opening The Alpha Ai…</div>;
   if (user && busy)
     return <div className="splash">Preparing your workspace…</div>;
+  if(user && invite) return <main className="login invitation-login">
+    <section className="gate">
+      <div className="settings-card">
+        <div className="eyebrow">Private invitation</div>
+        <h1>Accept AI access</h1>
+        <p>Redeem this single-use invitation for <strong>{user.email || user.displayName || "your current account"}</strong>. Access is limited to free cloud providers and may be revoked by the administrator.</p>
+        <button className="primary full" type="button" disabled={busy} onClick={()=>void acceptInvitation()}>Accept invitation</button>
+        <button className="secondary full" type="button" disabled={busy} onClick={()=>{notice("");void backend?.auth.signOut();}}>Use a different account</button>
+        <button className="link" type="button" disabled={busy} onClick={()=>{clearInvitation();notice("");}}>Continue without invitation</button>
+        {message&&<p role="alert">{message}</p>}
+      </div>
+    </section>
+  </main>;
   if (user || demo)
     return (
       <Workspace
@@ -128,6 +171,7 @@ function App() {
                   ? "Reset your password"
                   : "Welcome back"}
           </h1>
+          {invite && <p role="status">You have a private AI invitation. Sign in or create an account to accept it.</p>}
           {backend ? (
             <>
               {signup && (

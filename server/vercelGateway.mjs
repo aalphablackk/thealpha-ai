@@ -17,7 +17,10 @@ function httpsOrigin(value, worker = false) {
 }
 function allowedRoute(path, method) {
   if (["/model/providers","/model/budget","/model/diagnostics","/feed"].includes(path)) return method === "GET";
-  if (path === "/model/chat") return method === "POST";
+  if (path === "/model/chat" || path === "/model/redeem") return method === "POST";
+  if (path === "/model/access") return method === "GET";
+  if (path === "/model/invitations") return ["GET","POST"].includes(method);
+  if (path.startsWith("/model/invitations/") && UUID.test(path.slice("/model/invitations/".length))) return method === "DELETE";
   if (path === "/me") return ["GET","PUT","DELETE"].includes(method);
   if (path === "/automation/tasks") return ["GET","POST"].includes(method);
   if (path.startsWith("/automation/tasks/") && UUID.test(path.slice("/automation/tasks/".length)))
@@ -102,7 +105,7 @@ export async function vercelGateway(request, env, send = fetch) {
     // This one owner-only diagnostic reports configuration presence, never
     // actual secrets, model identifiers, tokens or environment values.
     if (path === "/model/diagnostics") {
-      const verified = await forward("/model/providers","GET");
+      const verified = await forward("/model/diagnostics","GET");
       if (!verified.ok) return safeReply(verified);
       const workerProviders = await verified.json();
       if (!Array.isArray(workerProviders)) return error("Worker provider list unavailable.",502);
@@ -118,8 +121,8 @@ export async function vercelGateway(request, env, send = fetch) {
       }));
       return Response.json({directEnabled, diagnostics}, {headers:{"Cache-Control":"no-store"}});
     }
-    if (env.ALPHA_VERCEL_FREE_PROVIDERS === "true" && path.startsWith("/model/")) {
-      // The Worker still verifies the Firebase token and exact MODEL_OWNER_UID.
+    if (env.ALPHA_VERCEL_FREE_PROVIDERS === "true" && ["/model/providers","/model/chat","/model/budget"].includes(path)) {
+      // The Worker still verifies the Firebase token and owner or explicitly invited Firebase UID.
       // No owner/provider information is inferred from client metadata.
       const verified = await forward("/model/providers","GET");
       if (!verified.ok) return safeReply(verified);
