@@ -33,7 +33,8 @@ test("compact controls retain accessible names and activity panel is a bounded v
   assert.match(ui, /aria-label="Activities"[^>]*aria-expanded=\{activities\}/);
   assert.match(css, /\.conversation \.activity-panel\s*\{[^}]*flex:\s*1 1 0[^}]*overflow-y:\s*auto/);
   assert.match(activity, /items\.filter\(item => item\.area === 0/);
-  assert.match(activity, /Background external actions are not enabled/);
+  assert.match(activity, /optional Worker can run public metadata watches/);
+  assert.match(activity, /no external messages or autonomous writes/);
 });
 
 test("latest scroll geometry tolerates rounding, preserves away state, and supports short conversation", async () => {

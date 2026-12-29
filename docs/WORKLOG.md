@@ -139,3 +139,9 @@
 ## Experimental native OpenAI speech-to-speech
 
 Added separately enabled local WebRTC and voice dialog with semantic VAD, automatic interruption and requested noise/echo suppression. Shared conservative $1 reservation, sideband usage monitor, two-minute watchdog, count/usage cutoff, server hangup and durable recovery marker. No live paid API/audio testing, deployment or merge.
+
+## 2026-12-28 — Chat-native durable automation
+
+- Routed precise reminders and bounded public GitHub metadata watches through ordinary chat with explicit owner approval, exact task lookup, validated result receipt and conservative ambiguous-write reconciliation.
+- Added optional Worker-backed durable status inside Activities, manual/60-second refresh while open, and honest reporting of reminder due records rather than claiming notification delivery. No Worker schema, provider default, Firebase, or billing change.
+- 156 automated tests (eight new), frontend/Worker typechecks, production build and two compiled UI simulations passed. Owner live acceptance and closed-tab due-status verification remain separate. [Phase 7 guide](PHASE-7-CHAT-AUTOMATION.md). No merge/deploy.

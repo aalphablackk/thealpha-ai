@@ -1366,3 +1366,7 @@ pre {
 .realtime-orb.active {animation:realtime-pulse 1.4s ease-in-out infinite alternate;}
 @keyframes realtime-pulse {to {transform:scale(1.1);filter:brightness(1.2);}}
 @media (prefers-reduced-motion:reduce) {.realtime-orb.active {animation:none;}}
+
+.activity-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.activity-section-heading .link { display:inline-flex; align-items:center; gap:6px; }
+.activity-panel p { color: var(--muted); font-size:13px; }
