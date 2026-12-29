@@ -10,13 +10,30 @@ export function needsDetailedAnswer(question:string) {
 function order(detailed:boolean) {
   return detailed ? ["gemini","groq","cloudflare","openrouter"] as const : providerOrder;
 }
-export function resolveProvider(choice:string, configured:{id:string}[], detailed=false):string {
-  if(choice==="auto") return order(detailed).find(id=>configured.some(p=>p.id===id))??"";
+export type ConfiguredProvider = { id: string; paid?: boolean };
+export function approvedFreeProviderIds(configured: ConfiguredProvider[]): string[] {
+  return providerOrder.filter(id => configured.some(p => p.id === id && !p.paid));
+}
+export function resolveProvider(choice:string, configured:ConfiguredProvider[], detailed=false):string {
+  if(choice==="auto") return order(detailed).find(id=>approvedFreeProviderIds(configured).includes(id))??"";
   return configured.some(provider=>provider.id===choice)?choice:"";
 }
-export function fallbackProviders(primary:string,configured:{id:string}[],detailed=false):string[] {
+export function fallbackProviders(primary:string,configured:ConfiguredProvider[],detailed=false):string[] {
   const priorities=order(detailed);
   const index=priorities.findIndex(id=>id===primary);
   if(index<0)return [];
-  return priorities.slice(index+1).filter(id=>configured.some(p=>p.id===id));
+  return priorities.slice(index+1).filter(id=>approvedFreeProviderIds(configured).includes(id));
+}
+
+// The public-cloud permission is per account and device, never a paid grant.
+type RoutingStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export function hasRememberedFreeRouting(storage: RoutingStorage, uid: string): boolean {
+  try { return storage.getItem("free-routing."+uid) === "yes"; }
+  catch { return false; }
+}
+export function rememberFreeRouting(storage: RoutingStorage, uid: string, enabled: boolean): void {
+  try {
+    if (enabled) storage.setItem("free-routing."+uid, "yes");
+    else storage.removeItem("free-routing."+uid);
+  } catch { /* The current session can proceed; no persistent grant was saved. */ }
 }
