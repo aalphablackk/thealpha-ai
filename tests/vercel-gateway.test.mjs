@@ -97,7 +97,7 @@ test("direct free environment gateway requires verified owner and shared D1 quot
   const paid=await vercelGateway(req("/model/chat","POST",{...payload,provider:"openai",paidOptIn:true}),config,async(url)=>{
     assert.equal(url,WORKER+"/model/providers");return Response.json([]);
   });
-  assert.equal(paid.status,503);
+  assert.equal(paid.status,400);
 });
 test("Worker quota route authenticates and shares the persistent 30/day gate atomically",async()=>{
   let count=0;
@@ -150,4 +150,36 @@ test("actual local HTTP transport exercises same-origin API and stream response"
     const denied=await fetch(url,{method:"POST",headers:{Origin:"https://other.example",Authorization:token,"Content-Type":"application/json"},body:JSON.stringify(payload)});
     assert.equal(denied.status,403);
   } finally {await new Promise(resolve=>server.close(resolve));}
+});
+
+test("hybrid free routing retains native Worker provider and prefers configured Vercel provider", async()=>{
+  const config={...env,ALPHA_VERCEL_FREE_PROVIDERS:"true",GROQ_API_KEY:"synthetic",GROQ_MODEL:"model"};
+  const seen=[];
+  const fetcher=async(url,init)=>{
+    seen.push(url);
+    if(url===WORKER+"/model/providers")return Response.json([
+      {id:"cloudflare",name:"Cloudflare Workers AI",model:"native"},
+      {id:"groq",name:"Groq",model:"worker"},
+      {id:"openai",name:"Paid",model:"paid",paid:true},
+      {id:"private-unknown",name:"Invalid",model:"x"},
+    ]);
+    if(url===WORKER+"/model/chat"){
+      assert.equal(JSON.parse(init.body).provider,"cloudflare");
+      return new Response("data: [DONE]\n\n",{headers:{"Content-Type":"text/event-stream"}});
+    }
+    assert.fail("unexpected or double quota call: "+url);
+  };
+  const list = await vercelGateway(req("/model/providers"),config,fetcher);
+  assert.deepEqual(await list.json(),[
+    {id:"cloudflare",name:"Cloudflare Workers AI",model:"native"},
+    {id:"groq",name:"Groq",model:"model"},
+  ]);
+  seen.length=0;
+  const reply=await vercelGateway(req("/model/chat","POST",{...payload,provider:"cloudflare"}),config,fetcher);
+  assert.equal(reply.status,200);
+  assert.deepEqual(seen,[WORKER+"/model/providers",WORKER+"/model/chat"]);
+  seen.length=0;
+  const denied=await vercelGateway(req("/model/chat","POST",{...payload,provider:"openai"}),config,fetcher);
+  assert.equal(denied.status,400);
+  assert.deepEqual(seen,[WORKER+"/model/providers"]);
 });
