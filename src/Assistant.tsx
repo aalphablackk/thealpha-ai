@@ -40,6 +40,7 @@ import { createPublicConversation } from "./publicConversation";
 import { createToolRegistry, formatResearch } from "./toolRegistry";
 import { githubResearch } from "./githubResearch";
 import { githubProfileResearch } from "./githubProfileResearch";
+import { githubBranches } from "./githubBranches";
 import { githubAuditResearch } from "./githubAuditResearch";
 import { emptyGitHubContext, rememberGithubResult, resolveGithubFollowup } from "./githubContext";
 import { githubReadmeResearch } from "./githubReadmeResearch";
@@ -184,7 +185,7 @@ export default function Assistant({
   const [publicCallContext] = useState(createPublicConversation);
   const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
   const githubContext = useRef(emptyGitHubContext());
-  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubAuditResearch(), githubResearch(), referenceResearch(), paperResearch()]));
+  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubBranches(), githubAuditResearch(), githubResearch(), referenceResearch(), paperResearch()]));
   const [toolVersion, updateTools] = useState(0);
   useEffect(() => () => registry.close(), [registry]);
 
