@@ -1955,6 +1955,8 @@ export default function Assistant({
             </select>
           </label>
           <small role="status">{providerStatus}</small>
+          <small>{providers.length ? "Connected: " + providers.map(p => p.name).join(", ") : "No provider connection verified yet."}</small>
+          <small>For Vercel keys, enable ALPHA_VERCEL_FREE_PROVIDERS and set both the key and model ID. Never paste keys here.</small>
           {providers.some(p=>p.id==="openai") && <div className="paid-budget">
             <strong>Optional OpenAI API · estimated monthly usage</strong>
             {paidBudget ? <>
@@ -1994,8 +1996,11 @@ export default function Assistant({
                   if (!accepted || !mounted.current || inFlight.current) return;
                   setFreeRoutingApproval(true);
                 }} />
-              Remember automatic free routing on this device
-              <small>{fallbackEnabled ? "Enabled. Auto mode switches free providers without additional prompts." : "Confirm once to enable automatic switching for public chat."} {fallbackNames}</small>
+              <span className="free-routing-copy">
+                Remember automatic free routing on this device
+                <small>{fallbackEnabled ? "Enabled. Auto mode switches free providers without additional prompts." : "Confirm once to enable automatic switching for public chat."}</small>
+                {fallbackNames && <small>Available: {fallbackNames}</small>}
+              </span>
             </label>
           )}
           <button
