@@ -1,6 +1,6 @@
 {
   "framework": "vite",
-  "buildCommand": "npm run build",
+  "buildCommand": "VITE_VERCEL_PROXY=true npm run build",
   "outputDirectory": "dist",
   "functions": {
     "api/alpha.mjs": {

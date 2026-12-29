@@ -160,3 +160,16 @@ Worker proxy does not depend on loading them at cold start. No database,
 Firebase identity, environment secret or provider entitlement is changed.
 183 tests with two isolated package tests, typechecks and build passed.
 Live Vercel redeployment and unauthenticated/authenticated smoke remain separate.
+
+## Vercel production client wiring fix
+
+After server options were set the Vercel gateway correctly returned 401 for
+an unsigned request, but the generated browser bundle threw "No model
+gateway configured" before requesting providers: VITE_VERCEL_PROXY was
+absent at build time. The Vercel-only build command now sets its own proxy
+mode. The local and Firebase build commands remain unchanged. The client
+still requires the owner token; environment-specific server URLs and
+Firebase config remain in Vercel. All 184 tests and both builds passed.
+The compiled Vercel output was checked for actual authenticated gateway
+code, not just the route string. Live owner provider list remains a separate
+acceptance gate.

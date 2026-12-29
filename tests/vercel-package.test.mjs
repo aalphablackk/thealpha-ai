@@ -62,3 +62,8 @@ test("a default proxy cold start works even without optional TypeScript files", 
   }, async () => Response.json([]));
   assert.equal(missing.status, 502);
 });
+
+test("Vercel build always activates its same-origin gateway independently of dashboard variables", async () => {
+  const config = JSON.parse(await readFile(new URL("../vercel.json", import.meta.url), "utf8"));
+  assert.equal(config.buildCommand, "VITE_VERCEL_PROXY=true npm run build");
+});
