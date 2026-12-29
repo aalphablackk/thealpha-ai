@@ -23,6 +23,8 @@ export function capabilityAnswer({ modelName }: CapabilityContext = {}) {
     "## Voice and chat",
     "- Talk in a foreground call with mute, interrupt and end-call controls. Start voice call, type whenever you like, or share a spoken answer into chat when you ask.",
     "- Local wake detection and hands-free interruption depend on your browser and microphone.",
+    "## Local files",
+    "- Choose one folder in Settings → Connected tools. Use /local list, /local find README, or /local read README.md to inspect supported text files privately and read-only. No upload, writing or execution.",
     "## Browser companion",
     "- Pair your optional local isolated browser to open an approved website and preview it privately. Try “Open website https://github.com/”. The separate browser supports manual takeover, not autonomous site writes.",
     "## Still in development",
