@@ -27,6 +27,7 @@ import {
 import Core from "./Core";
 import ActivityPanel from "./ActivityPanel";
 import MarkdownReply from "./MarkdownReply";
+import AssistantSettings from "./AssistantSettings";
 import {isNearLatest, latestScrollTop} from "./conversationScroll";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
@@ -39,6 +40,8 @@ import { createPublicConversation } from "./publicConversation";
 import { createToolRegistry, formatResearch } from "./toolRegistry";
 import { githubResearch } from "./githubResearch";
 import { githubProfileResearch } from "./githubProfileResearch";
+import { githubAuditResearch } from "./githubAuditResearch";
+import { emptyGitHubContext, rememberGithubResult, resolveGithubFollowup } from "./githubContext";
 import { githubReadmeResearch } from "./githubReadmeResearch";
 import { paperResearch } from "./paperResearch";
 import { referenceResearch } from "./referenceResearch";
@@ -180,7 +183,8 @@ export default function Assistant({
   const [publicContext] = useState(createPublicConversation);
   const [publicCallContext] = useState(createPublicConversation);
   const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
-  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubResearch(), referenceResearch(), paperResearch()]));
+  const githubContext = useRef(emptyGitHubContext());
+  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubAuditResearch(), githubResearch(), referenceResearch(), paperResearch()]));
   const [toolVersion, updateTools] = useState(0);
   useEffect(() => () => registry.close(), [registry]);
 
@@ -884,7 +888,10 @@ export default function Assistant({
       // a model answer pretending that a failed lookup succeeded.
       let tool: ReturnType<typeof registry.match> = null;
       if (!localOnly) {
-        try { tool = registry.match(q); }
+        try {
+          const resolved = resolveGithubFollowup(q, githubContext.current, messages.map(turn => turn.q));
+          tool = registry.match(resolved || q);
+        }
         catch (error) {
           if (!privateVoice) addSessionTurn(q, (error as Error).message);
           else if (callLife.isActive()) say((error as Error).message, true, true);
@@ -922,6 +929,7 @@ export default function Assistant({
           progress("Checking " + tool.destination + "…");
           const evidence = await registry.run(tool.id, tool.input, control.signal);
           if (control.signal.aborted || !mounted.current) throw Error("Lookup cancelled.");
+          if (!privateVoice) githubContext.current = rememberGithubResult(githubContext.current, tool.id, tool.input, evidence);
           a = formatResearch(evidence);
           if (!privateVoice) {
             await append(q, a);
@@ -1245,6 +1253,7 @@ export default function Assistant({
       consented.current.clear();
       paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
+      githubContext.current = emptyGitHubContext();
       setFallbackEnabled(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
@@ -1798,7 +1807,7 @@ export default function Assistant({
           Voice calls use browser speech. Wake detection is local and off until enabled.
         </small>
       )}
-      {!chatHome && !call && replyControl}
+      {!chatHome && !call && !settings && replyControl}
       {!chatHome && !call && !activities && !settings && (
         <button
           className={"orb " + (last ? "small" : "")}
@@ -1834,9 +1843,14 @@ export default function Assistant({
         </span>
       )}
       {settings && (
-        <section className="setup">
-          {chatHome && replyControl}
-          <h3>Choose an AI model</h3>
+        <AssistantSettings
+          onClose={() => { show(false); settingsButton.current?.focus(); }}
+          modelName={provider ? providerName(provider) : engine ? "On-device AI" : "Local commands"}
+          privateMode={privateMode}
+          panels={{
+            models: <>
+              <div className="settings-card">
+          <h4>Cloud provider</h4>
           <label>
             Cloud provider
             <select
@@ -1935,40 +1949,52 @@ export default function Assistant({
             never in chat or browser storage. The app limits requests; provider
             free limits and billing settings still apply. OpenAI paid usage requires a separate operator opt-in and manual selection.
           </small>
-          <h3>Data & tools</h3>
-          <label><input type="checkbox" checked={privateMode} disabled={busy}
-            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();setPartial(null);}}/>
-            Private mode (on-device model only)</label>
-          <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
-          <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}
-            onChange={async e=>{
-              if(!e.currentTarget.checked){setAllowPublicCallContext(false);publicCallContext.clear();return;}
-              const accepted=await confirmation.ask({title:"Enable public call context?",
-                description:"Only for non-sensitive questions. Completed cloud replies from this call can be reused for conversational follow-ups until the call ends. Private memory, saved history, local commands and previous calls are never included. Your browser speech service may still process spoken input.",
-                confirmLabel:"Allow public call context",focusFallback:settingsButton.current},e.currentTarget);
-              if(accepted&&mounted.current&&!inFlight.current)setAllowPublicCallContext(true);
-            }}/> Allow context for non-sensitive cloud calls (this session)</label>
-          <small>Off by default. Each call starts with empty cloud context; private calls and local memory stay separate.</small>
-          <details className="memory-settings">
-            <summary>Manage memory ({memory.facts.length} saved)</summary>
-          <MemoryPanel memory={memory} disabled={busy} confirmDelete={(fact,trigger)=>confirmation.ask({
-            title:"Delete this memory?",description:"Remove "+fact.name+" from your saved memory. This does not delete any separately saved notes or chat history.",
-            confirmLabel:"Delete memory",destructive:true,focusFallback:settingsButton.current,
-          },trigger)}/>
-          </details>
-          <h3>Read-only tools</h3>
-          <div data-tool-version={toolVersion}>{registry.manifests().map(tool=><div key={tool.id} className="row">
-            <div><strong>{tool.description}</strong><small>{tool.destination} · {registry.isApproved(tool.id)?"Allowed this session":"Ask before use"}</small></div>
-            {registry.isApproved(tool.id)&&<button type="button" className="link" onClick={()=>{registry.revoke(tool.id);updateTools(n=>n+1);}}>Revoke</button>}
-          </div>)}</div>
-          <BrowserCompanionPanel client={companion} current={browserState} update={setBrowserState}
-            disabled={busy || privateMode} requestApproval={(action, destination) => confirmation.ask({
-              title: action === "open" ? "Open this site in the isolated browser?" : action === "preview" ? "Show a private screenshot?" : "Hand the browser to you?",
-              description: destination + (action === "open" ? " · Read-only navigation. No automatic account actions." : action === "preview" ? " · Screen content stays in this session and is not sent to a model." : " · You control the separate window. Alpha cannot capture it or automatically resume."),
-              confirmLabel: action === "open" ? "Open website" : action === "preview" ? "Show screenshot" : "Take control",
-              focusFallback: settingsButton.current,
-            })}/>
-          <h3>Microphone input</h3>
+              </div>
+              <div className="settings-card">
+          <h4>On-device AI</h4>
+          {engine ? (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                engine.close();
+                setEngine(null);
+                llm.current = null;
+                tip("");
+              }}
+            >
+              Unload model
+            </button>
+          ) : (
+            <>
+              <p>
+                Use your browser’s model or download Qwen 2.5 (1.5B) for WebGPU.
+                Both options may use over 1 GB of data and storage. No API key
+                required.
+              </p>
+              <button
+                className="primary full"
+                disabled={busy}
+                onClick={() => enable(true)}
+              >
+                Use browser AI
+              </button>
+              <button
+                className="secondary full"
+                disabled={busy}
+                onClick={() => enable(false)}
+              >
+                Load Qwen locally
+              </button>
+            </>
+          )}
+              </div>
+            </>,
+            voice: <>
+              <div className="settings-card">
+                <h4>How Alpha replies</h4>
+                {replyControl}
+          <h4>Microphone input</h4>
           <label>
             <input type="checkbox" aria-label="Noise-reduced microphone" checked={filteredInput}
               disabled={call||mic||busy||wake}
@@ -1980,7 +2006,7 @@ export default function Assistant({
             Noise-reduced microphone (supported desktop Chromium browsers)
           </label>
           <small>Uses browser noise suppression, echo cancellation and gain control for recognition when speech-track input is supported. Processing is device-dependent. If speech stops working, switch off and retry with default microphone. Wake remains local-only.</small>
-          <h3>Speaking voice</h3>
+          <h4>Speaking voice</h4>
           <label>
             Browser voice
             <select
@@ -2022,43 +2048,9 @@ export default function Assistant({
           >
             Preview voice
           </button>
-          <h3>On-device AI</h3>
-          {engine ? (
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                engine.close();
-                setEngine(null);
-                llm.current = null;
-                tip("");
-              }}
-            >
-              Unload model
-            </button>
-          ) : (
-            <>
-              <p>
-                Use your browser’s model or download Qwen 2.5 (1.5B) for WebGPU.
-                Both options may use over 1 GB of data and storage. No API key
-                required.
-              </p>
-              <button
-                className="primary full"
-                disabled={busy}
-                onClick={() => enable(true)}
-              >
-                Use browser AI
-              </button>
-              <button
-                className="secondary full"
-                disabled={busy}
-                onClick={() => enable(false)}
-              >
-                Load Qwen locally
-              </button>
-            </>
-          )}
+              </div>
+              <details className="settings-card">
+                <summary>Voice, interruption and wake detection</summary>
           <p>
             Speech may use the browser's online service. Call mode automatically
             listens after each spoken reply. Voice turns stay private in this
@@ -2069,12 +2061,55 @@ export default function Assistant({
             is optional, local only, and requires an installed on-device English
             (UK or US) language pack. It never activates in the background.
           </p>
+              </details>
+            </>,
+            privacy: <div className="settings-card">
+          <h4>Data sharing</h4>
+          <label><input type="checkbox" checked={privateMode} disabled={busy}
+            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();githubContext.current = emptyGitHubContext();setPartial(null);}}/>
+            Private mode (on-device model only)</label>
+          <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
+          <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}
+            onChange={async e=>{
+              if(!e.currentTarget.checked){setAllowPublicCallContext(false);publicCallContext.clear();return;}
+              const accepted=await confirmation.ask({title:"Enable public call context?",
+                description:"Only for non-sensitive questions. Completed cloud replies from this call can be reused for conversational follow-ups until the call ends. Private memory, saved history, local commands and previous calls are never included. Your browser speech service may still process spoken input.",
+                confirmLabel:"Allow public call context",focusFallback:settingsButton.current},e.currentTarget);
+              if(accepted&&mounted.current&&!inFlight.current)setAllowPublicCallContext(true);
+            }}/> Allow context for non-sensitive cloud calls (this session)</label>
+          <small>Off by default. Each call starts with empty cloud context; private calls and local memory stay separate.</small>
+            </div>,
+            memory: <div className="settings-card">
+          <details className="memory-settings">
+            <summary>Manage memory ({memory.facts.length} saved)</summary>
+          <MemoryPanel memory={memory} disabled={busy} confirmDelete={(fact,trigger)=>confirmation.ask({
+            title:"Delete this memory?",description:"Remove "+fact.name+" from your saved memory. This does not delete any separately saved notes or chat history.",
+            confirmLabel:"Delete memory",destructive:true,focusFallback:settingsButton.current,
+          },trigger)}/>
+          </details>
+            </div>,
+            tools: <div className="settings-card">
+          <h4>Read-only tools</h4>
+          <div data-tool-version={toolVersion}>{registry.manifests().map(tool=><div key={tool.id} className="settings-tool-row">
+            <div><strong>{tool.description}</strong><small>{tool.destination} · {registry.isApproved(tool.id)?"Allowed this session":"Ask before use"}</small></div>
+            {registry.isApproved(tool.id)&&<button type="button" className="link" onClick={()=>{registry.revoke(tool.id);updateTools(n=>n+1);}}>Revoke</button>}
+          </div>)}</div>
+          <BrowserCompanionPanel client={companion} current={browserState} update={setBrowserState}
+            disabled={busy || privateMode} requestApproval={(action, destination) => confirmation.ask({
+              title: action === "open" ? "Open this site in the isolated browser?" : action === "preview" ? "Show a private screenshot?" : "Hand the browser to you?",
+              description: destination + (action === "open" ? " · Read-only navigation. No automatic account actions." : action === "preview" ? " · Screen content stays in this session and is not sent to a model." : " · You control the separate window. Alpha cannot capture it or automatically resume."),
+              confirmLabel: action === "open" ? "Open website" : action === "preview" ? "Show screenshot" : "Take control",
+              focusFallback: settingsButton.current,
+            })}/>
+            </div>,
+            history: <div className="settings-card">
+              <h4>Conversation history</h4>
+              <p>Clear your saved conversation only. Your separately saved notes, tasks and private memory are not deleted.</p>
           {chatHome && <button type="button" className="secondary" title="Clear conversation" aria-label="Clear conversation"
             disabled={busy} onClick={(e) => void clearChat(e.currentTarget)}><Trash2 aria-hidden="true"/> Clear conversation</button>}
-          <button className="link" onClick={() => show(false)}>
-            Back to chat
-          </button>
-        </section>
+            </div>,
+          }}
+        />
       )}
       {notice && (
         <p className="hint" role="status">
