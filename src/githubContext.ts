@@ -1,11 +1,12 @@
 import { repoPath } from "./github.ts";
+import { branchName, repositorySelection } from "./githubRef.ts";
 import { githubLogin } from "./githubProfileResearch.ts";
 import type { ToolResult } from "./toolRegistry.ts";
 
 /** Context is kept locally, never forwarded to a cloud model as history.
  * Only exact user-provided GitHub links and successfully checked public sources
  * are used to resolve references. Never parse assistant prose as authority. */
-export type GitHubContext = { owner?: string; repos: string[]; lastRepo?: string };
+export type GitHubContext = { owner?: string; repos: string[]; lastRepo?: string; lastBranch?: string };
 export const emptyGitHubContext = (): GitHubContext => ({ repos: [] });
 
 function profilePath(value: string) {
@@ -18,7 +19,7 @@ function repositoryLink(value: string) {
 }
 function addRepo(context: GitHubContext, repo: string) {
   const repos = [...new Set([repo, ...context.repos])].slice(0, 30);
-  return { ...context, owner: repo.split("/")[0], lastRepo: repo, repos };
+  return { ...context, owner: repo.split("/")[0], lastRepo: repo, lastBranch: undefined, repos };
 }
 export function rememberGithubResult(context: GitHubContext, tool: string, input: string, evidence: ToolResult): GitHubContext {
   if (tool === "github.public-profile") {
@@ -27,7 +28,11 @@ export function rememberGithubResult(context: GitHubContext, tool: string, input
       .filter((repo): repo is string => !!repo && repo.split("/")[0].toLowerCase() === owner.toLowerCase());
     return { owner, repos, lastRepo: undefined };
   }
-  if (["github.public-repo","github.public-readme","github.public-audit"].includes(tool))
+  if (tool === "github.public-audit") {
+    const {repo,branch} = repositorySelection(input);
+    return {...addRepo(context,repo),lastBranch:branch};
+  }
+  if (["github.public-repo","github.public-readme","github.public-branches"].includes(tool))
     return addRepo(context, repoPath(input));
   return context;
 }
@@ -47,11 +52,20 @@ function savedContext(context: GitHubContext, questions: readonly string[]) {
 
 export function resolveGithubFollowup(question: string, context: GitHubContext, recentQuestions: readonly string[] = []): string | null {
   const q=question.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,"").replace(/[?.!]+$/,"").trim();
-  const {owner,repos,lastRepo}=savedContext(context,recentQuestions);
+  const {owner,repos,lastRepo,lastBranch}=savedContext(context,recentQuestions);
+  if (/^(?:list|show|check)\s+(?:(?:the|all)\s+)?branches(?:\s+(?:for|in|of)\s+(?:this|that|the)\s+(?:repo|repository))?$/i.test(q)) {
+    if(!lastRepo) throw Error("Which public repository? Send the GitHub URL.");
+    return "List public GitHub branches for " + lastRepo;
+  }
+  const branchRequest=q.match(/^(?:review|audit|check|inspect)\s+(?:the\s+)?branch\s+(.+)$/i);
+  if(branchRequest) {
+    if(!lastRepo) throw Error("Which public repository? Send the GitHub URL first.");
+    return "Audit public repo " + lastRepo + " @ " + branchName(branchRequest[1]);
+  }
   if (/^(?:check|review|inspect|audit|analy[sz]e|look at|read)\s+(?:that|this|the|my)\s+(?:(?:whole|entire|full)\s+)?(?:repo|repository|project)(?:\s+(?:and\s+)?(?:tell me what you think|give me feedback))?$/i.test(q) ||
       /^(?:review|audit|check)\s+(?:the\s+)?(?:whole|entire|full)\s+(?:repo|repository)$/i.test(q)) {
     if (!lastRepo) throw Error("Which public GitHub repository should I review? Send its URL so I don't guess.");
-    return "Audit public repo " + lastRepo;
+    return "Audit public repo " + lastRepo + (lastBranch ? " @ "+lastBranch : "");
   }
   const named=q.match(/^(?:check|review|inspect|audit|analy[sz]e|look at)\s+(?:(?:the|my)\s+)?([a-z0-9][a-z0-9 _.-]{0,79})(?:\s+and\s+(?:tell me what you think|give me feedback|what do you think))?$/i);
   if (!named) return null;
