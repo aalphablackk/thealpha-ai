@@ -188,3 +188,15 @@ tool permissions and public call context controls remain separate.
 187 automated tests, typechecks and build pass. The prior compiled UI smoke
 script was adapted to the changed approval behavior but not run in this
 environment; live provider calls remain an owner test.
+
+## Hybrid Vercel + Worker free routing
+
+The explicit Vercel free-provider flag supports a unified list of verified
+Worker-backed free models and server-side Vercel free key/model pairs.
+Direct Vercel requests consume the existing owner-only shared D1 quota;
+Worker proxy requests consume quota only in the Worker. Paid and unknown
+providers are excluded in hybrid mode. Owner can disable hybrid to use
+the old Worker-only interface. Settings note layout corrected after a
+user screenshot. 188 tests, typechecks and build passed. Worker quota
+patch is on the existing deployment branch; verify live deploy and
+authenticated model requests without enabling any billing.
