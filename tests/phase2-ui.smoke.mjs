@@ -50,13 +50,18 @@ async function until(f, label, timeout = 3500) {
 function button(label) {
   return [...w.document.querySelectorAll("button")].find(
     (b) =>
-      b.textContent.trim() === label || b.getAttribute("aria-label") === label,
+      !b.closest("[hidden]") && (b.textContent.trim() === label || b.getAttribute("aria-label") === label),
   );
 }
 function click(label) {
   let el = button(label);
   assert.ok(el, label);
   el.click();
+}
+async function selectSettingsTab(label) {
+  const tab = await until(()=>button(label), label+" tab available");
+  tab.click();
+  await until(()=>tab.getAttribute("aria-selected")==="true",label+" tab selected");
 }
 w.confirm =
   w.alert =
@@ -224,6 +229,32 @@ w.fetch = async (url, init = {}) => {
     researchRequests.push(url);
     return Response.json([{private:false,name:"Hello-World",full_name:"octocat/Hello-World",owner:{login:"octocat"},description:"Example repo",language:"JavaScript",stargazers_count:2}]);
   }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/branches?per_page=12") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    return Response.json([{name:"master",commit:{sha:"a".repeat(40)}},{name:"feature/cart",commit:{sha:"d".repeat(40)}}]);
+  }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/branches/feature%2Fcart") {
+    researchRequests.push(url);
+    return Response.json({name:"feature/cart",commit:{sha:"d".repeat(40),commit:{tree:{sha:"e".repeat(40)}}}});
+  }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/git/trees/"+"e".repeat(40)+"?recursive=1") {
+    researchRequests.push(url);
+    return Response.json({sha:"e".repeat(40),truncated:false,tree:[]});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/branches/master") {
+    researchRequests.push(url);
+    return Response.json({commit:{sha:"a".repeat(40),commit:{tree:{sha:"b".repeat(40)}}}});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/git/trees/"+ "b".repeat(40)+"?recursive=1") {
+    researchRequests.push(url);
+    return Response.json({sha:"b".repeat(40),truncated:false,tree:[{path:"README.md",type:"blob",sha:"c".repeat(40),size:10}]});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/contents/README.md?ref="+ "a".repeat(40)) {
+    researchRequests.push(url);
+    const text="# Example\n";
+    return Response.json({type:"file",path:"README.md",sha:"c".repeat(40),size:Buffer.byteLength(text),encoding:"base64",content:Buffer.from(text).toString("base64")});
+  }
   if (url === "https://api.github.com/repos/octocat/Hello-World") {
     researchRequests.push(url);
     assert.equal(init.credentials,"omit");
@@ -286,12 +317,23 @@ assert.ok(w.document.querySelector(".ask"));
 click("Back to chat");
 await until(() => !w.document.querySelector(".activity-panel"), "activity closed");
 click("AI model settings");
+const settingsNav = await until(()=>w.document.querySelector(".settings-nav"),"settings category navigation");
+const tabs = [...settingsNav.querySelectorAll('[role="tab"]')];
+assert.equal(tabs.length,6);
+assert.equal(w.document.querySelectorAll('.settings-panel:not([hidden])').length,1);
+assert.equal(tabs[0].getAttribute("aria-selected"),"true");
+tabs[0].focus();
+tabs[0].dispatchEvent(new w.KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
+await until(()=>tabs[1].getAttribute("aria-selected")==="true","keyboard category selection");
+assert.equal(w.document.activeElement,tabs[1]);
+await selectSettingsTab("AI & models");
 const select = await until(
   () =>
     w.document.querySelector('[aria-label="Cloud provider"]')?.options.length >
       1 && w.document.querySelector('[aria-label="Cloud provider"]'),
   "providers",
 );
+await selectSettingsTab("Voice & audio");
 const voice = await until(
   () =>
     w.document.querySelector('[aria-label="Speaking voice"]')?.options
@@ -325,6 +367,7 @@ function chooseGroq() {
   select.value = "groq";
   select.dispatchEvent(new w.Event("change", { bubbles: true }));
 }
+await selectSettingsTab("AI & models");
 chooseGroq();
 await until(() => confirmation(), "provider confirmation");
 assert.equal(w.document.activeElement, confirmButton("Cancel"));
@@ -439,8 +482,10 @@ await until(()=>[...w.document.querySelectorAll(".answers .markdown-reply")].at(
 assert.equal(countNow(),beforeMemoryCount+1);
 assert.equal(requests.length,beforeMemoryRequests);
 researchFailure = false;
-click("AI model settings");await until(()=>button("Revoke"),"tool permission shown");
+click("AI model settings");
+await selectSettingsTab("Connected tools");await until(()=>button("Revoke"),"tool permission shown");
 click("Revoke");await until(()=>!button("Revoke"),"tool permission revoked");
+await selectSettingsTab("Memory");
 const memorySetting = w.document.querySelector(".memory-settings");
 assert.equal(memorySetting.open,false);
 memorySetting.querySelector("summary").click();
@@ -485,6 +530,7 @@ assert.equal(researchRequests.length,5);
 assert.equal(requests.length,beforeMemoryRequests);
 // Pair only in Settings, keep the token out of chat and provider traffic.
 click("AI model settings");
+await selectSettingsTab("Connected tools");
 const companionSection=await until(()=>[...w.document.querySelectorAll("details")].find(d=>d.textContent.includes("Browser companion")),"companion settings visible");
 companionSection.querySelector("summary").click();
 const code=w.document.querySelector('[aria-label="Companion pairing code"]');
@@ -500,6 +546,7 @@ confirmButton("Open website").click();await until(()=>w.document.querySelector("
 assert.deepEqual(companionActions,["status","open"]);
 assert.equal(requests.length,beforeMemoryRequests);
 click("AI model settings");
+await selectSettingsTab("Connected tools");
 const companionSectionAgain=await until(()=>[...w.document.querySelectorAll("details")].find(d=>d.textContent.includes("Browser companion")),"companion settings again");
 if(!companionSectionAgain.open)companionSectionAgain.querySelector("summary").click();
 assert.match(companionSectionAgain.textContent,/Verified Github sample/);
@@ -603,6 +650,9 @@ await until(()=>countNow()===beforeMarkdown+4 && input().value==="", "fallback a
 assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini","cloudflare","openrouter"]);
 assert.ok(requests.every(r=>!JSON.stringify(r).includes("PRIVATE_MEMORY_SENTINEL")));
 click("AI model settings");
+await selectSettingsTab("Memory");
+const memoryAccordion=w.document.querySelector(".memory-settings");
+if(!memoryAccordion.open)memoryAccordion.querySelector("summary").click();
 await until(()=>w.document.querySelector(".memory-list"),"saved memory remains after cloud fallbacks");
 click("Delete");await until(()=>confirmation(),"memory deletion confirmation");
 confirmButton("Delete memory").click();await until(()=>!w.document.querySelector(".memory-list"),"memory deleted");
@@ -865,6 +915,7 @@ assert.equal(bargeStarts,bargeStops);
 // preserve the completed turns and restore keyboard focus to the trigger.
 const initial = w.localStorage.getItem(chatKey);
 click("AI model settings");
+await selectSettingsTab("Chat history");
 await until(() => button("Clear conversation"), "clear control in settings");
 assert.ok(initial && JSON.parse(initial).length === initialHistory + 3);
 click("Clear conversation");
@@ -942,6 +993,35 @@ await until(()=>w.document.querySelector(".answers")?.textContent.includes("Prof
 assert.equal(researchRequests.length,profileRequests+2);
 assert.equal(requests.length,modelRequests);
 assert.ok(w.document.querySelector("a[href='https://github.com/octocat']"));
+// After a verified profile, resolve the named repository instead of interpreting it as a product.
+type("check the Hello World and tell me what you think");click("Send");
+await until(()=>confirmation(),"audit permission");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Public repository review: octocat/Hello-World"),"contextual named audit");
+assert.equal(requests.length,modelRequests);
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World/tree/"+ "a".repeat(40)+"']"));
+const beforeAudit=researchRequests.length;
+type("check that whole repo");click("Send");
+await until(()=>researchRequests.length>=beforeAudit+4,"last repository follow-up");
+await until(()=>input().value==="","follow-up rendered");
+assert.equal(requests.length,modelRequests);
+
+type("show branches");click("Send");
+await until(()=>confirmation(),"branch lookup permission");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Public branches: octocat/Hello-World"),"branch list rendered");
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World/tree/"+"d".repeat(40)+"']"));
+await until(()=>input().value==="","branch list complete");
+type("review branch feature/cart");click("Send");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("d".repeat(40)+" · feature/cart"),"branch review pinned to selected commit");
+await until(()=>input().value==="","branch review complete");
+assert.equal(requests.length,modelRequests);
+const branchBefore=researchRequests.length;
+type("check that whole repo");click("Send");
+await until(()=>researchRequests.length>=branchBefore+3,"selected branch follow-up");
+await until(()=>input().value==="","branch follow-up complete");
+assert.ok(researchRequests.slice(branchBefore).some(url=>url.endsWith("/branches/feature%2Fcart")));
+assert.equal(requests.length,modelRequests);
 assert.ok(w.document.querySelector(".conversation form.ask"));
 assert.equal(w.document.querySelector(".conversation .orb"),null);
 assert.equal(w.document.querySelector(".conversation .quick"),null);
