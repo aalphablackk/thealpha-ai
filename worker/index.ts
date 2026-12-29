@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { automationRoute, runAutomationDue } from "./automation.ts";
-import { configuredProviders, modelChat, openAIBudgetStatus, type ModelEnv } from "./modelGateway.ts";
+import { configuredProviders, modelChat, openAIBudgetStatus, readBounded, type ModelEnv } from "./modelGateway.ts";
 import { d1PaidBudget } from "./openaiBudget.ts";
 import {
   fetchBoards,
@@ -127,6 +127,16 @@ export async function runDue(
   await db.batch(writes);
 }
 
+// One durable daily gate shared by both Worker inference and an authenticated
+// Vercel free-provider gateway. An owner cannot bypass it by switching hosts.
+export async function claimModelQuota(db: D1Database, uid: string) {
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await db.prepare(
+    "INSERT INTO model_quota(uid,day,count) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<30 RETURNING count"
+  ).bind(uid,day).first();
+  return !!row;
+}
+
 export async function route(req: Request, env: Env, verify = identify) {
   if (!env.APP_ORIGIN || req.headers.get("Origin") !== env.APP_ORIGIN)
     return new Response("Forbidden", { status: 403 });
@@ -156,14 +166,17 @@ export async function route(req: Request, env: Env, verify = identify) {
       if (!env.MODEL_OWNER_UID || uid !== env.MODEL_OWNER_UID) return json({error:"Model access is not enabled for this account."},403);
       if (path === "/model/providers" && req.method === "GET") return json(configuredProviders(env));
       if (path === "/model/budget" && req.method === "GET") return json(await openAIBudgetStatus(env, d1PaidBudget(env.DB,uid)));
+      if (path === "/model/quota" && req.method === "POST") {
+        try {
+          if (!req.headers.get("Content-Type")?.startsWith("application/json")) throw Error();
+          const input = await readBounded(req, 128);
+          if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) throw Error();
+        } catch { return json({error:"Invalid quota request."},400); }
+        const claimed = await claimModelQuota(env.DB, uid);
+        return json({ claimed }, claimed ? 200 : 429);
+      }
       if (path === "/model/chat" && req.method === "POST") {
-        const response = await modelChat(req, env, async () => {
-          const day = new Date().toISOString().slice(0,10);
-          const row = await env.DB.prepare(
-            "INSERT INTO model_quota(uid,day,count) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<30 RETURNING count"
-          ).bind(uid,day).first();
-          return !!row;
-        }, fetch, d1PaidBudget(env.DB,uid));
+        const response = await modelChat(req, env, () => claimModelQuota(env.DB, uid), fetch, d1PaidBudget(env.DB,uid));
         return new Response(response.body,{status:response.status,headers:{...headers,"Content-Type":response.headers.get("Content-Type") || "application/json"}});
       }
       return json({error:"Unknown model route."},404);
