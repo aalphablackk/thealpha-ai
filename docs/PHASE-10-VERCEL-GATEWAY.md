@@ -165,3 +165,15 @@ origin should return 401 when the server is configured, or structured 503
 if variables are missing, not a function invocation crash. 183 automated
 tests passed on Node 24; the real Node 26 Vercel runtime remains a hosted
 acceptance gate.
+
+## Important: production frontend gateway activation
+
+The project build command now activates Vercel proxy mode automatically
+(`VITE_VERCEL_PROXY=true npm run build`). This is specific to Vercel's
+`vercel.json` and does not change the ordinary Firebase/local build.
+The dashboard variable is no longer required for Vercel. If the provider
+list is empty after this deployment, use Settings → AI & models → Refresh
+and inspect its exact error. Default mode lists Worker-configured providers;
+optional direct free-provider mode still requires a key/model pair, owner
+verification and the shared Worker quota route. 184 tests passed and the
+actual generated Vercel bundle contains authenticated gateway requests.
