@@ -34,6 +34,8 @@ import { useChatHistory } from "./useChatHistory";
 import { useMemory } from "./useMemory";
 import MemoryPanel from "./MemoryPanel";
 import BrowserCompanionPanel from "./BrowserCompanionPanel";
+import LocalFilesPanel from "./LocalFilesPanel";
+import {createLocalFiles, localFileIntent, LOCAL_FILE_HELP} from "./localFiles";
 import { browserIntent, browserDestination, createCompanionClient, type BrowserPreview } from "./browserCompanion";
 import { makeMemory, memoryIntent, matchingFacts, localMemoryContext } from "./memory";
 import { createPublicConversation } from "./publicConversation";
@@ -170,12 +172,20 @@ export default function Assistant({
   const consented = useRef(new Set<string>());
   const memory = useMemory(backend, uid);
   const [privateMode, setPrivateMode] = useState(false);
+  const [localFiles] = useState(() => createLocalFiles());
+  const [, refreshLocalFiles] = useState(0);
+  useEffect(() => () => localFiles.disconnect(), [localFiles]);
   const [companion] = useState(() => createCompanionClient());
   const [browserState, setBrowserState] = useState<BrowserPreview | null>(null);
   useEffect(() => () => { void companion.disconnect().catch(() => {}); }, [companion]);
   // Private turns and failed lookups use ordinary chat bubbles, but never enter
   // saved history or a provider request. Only the Settings panel edits memory.
   const [sessionTurns, setSessionTurns] = useState<ChatTurn[]>([]);
+  function disconnectLocalFiles() {
+    localFiles.disconnect();
+    setSessionTurns(turns => turns.filter(turn => !localFileIntent(turn.q.replace(/^private:\s*/i, ""))));
+    refreshLocalFiles(version => version + 1);
+  }
   const [researchProgress, setResearchProgress] = useState<ChatTurn | null>(null);
   function addSessionTurn(q: string, a: string) {
     const turn = { id: crypto.randomUUID(), q, a: a.slice(0, MAX_ANSWER), createdAt: Date.now() };
@@ -772,6 +782,36 @@ export default function Assistant({
         if (!privateVoice && draftLatest.current.trim() === original)
           compose("");
         if (callLife.isActive()) say(reply, true, true);
+        return;
+      }
+      // Explicit file commands are handled before any model, memory or network route.
+      const fileCommand = localFileIntent(q);
+      if (fileCommand) {
+        let answer = LOCAL_FILE_HELP;
+        try {
+          if (privateVoice) answer = "Type local file commands to view private results safely.";
+          else if (fileCommand.kind === "disconnect") {
+            disconnectLocalFiles();
+            answer = "Local folder disconnected. Local file results were cleared from this conversation.";
+          } else if (fileCommand.kind !== "help") {
+            const control = new AbortController();
+            modelRequest.current = control;
+            setCloud(control);
+            const result = await localFiles.run(fileCommand, control.signal);
+            // Display untrusted file contents only as literal code, never links or instructions.
+            const longest = Math.max(2, ...(result.match(/`+/g) ?? []).map(run => run.length));
+            const fence = "`".repeat(longest + 1);
+            answer = fence + "\n" + result + "\n" + fence;
+          }
+        } catch (error) {
+          answer = error instanceof Error ? error.message : "Local file request failed.";
+        }
+        if (mounted.current && !privateVoice) {
+          addSessionTurn(q, answer);
+          if (draftLatest.current.trim() === original) compose("");
+        }
+        if (callLife.isActive()) say("Local files remain private; check the chat for the result.", true, true);
+        complete = true;
         return;
       }
       // Memory commands are explicit and never enter model payloads or saved chat.
@@ -2095,6 +2135,8 @@ export default function Assistant({
             <div><strong>{tool.description}</strong><small>{tool.destination} · {registry.isApproved(tool.id)?"Allowed this session":"Ask before use"}</small></div>
             {registry.isApproved(tool.id)&&<button type="button" className="link" onClick={()=>{registry.revoke(tool.id);updateTools(n=>n+1);}}>Revoke</button>}
           </div>)}</div>
+          <LocalFilesPanel files={localFiles} update={() => refreshLocalFiles(version => version + 1)}
+            disconnect={disconnectLocalFiles} disabled={busy}/>
           <BrowserCompanionPanel client={companion} current={browserState} update={setBrowserState}
             disabled={busy || privateMode} requestApproval={(action, destination) => confirmation.ask({
               title: action === "open" ? "Open this site in the isolated browser?" : action === "preview" ? "Show a private screenshot?" : "Hand the browser to you?",

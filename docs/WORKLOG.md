@@ -145,3 +145,17 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
 - Routed precise reminders and bounded public GitHub metadata watches through ordinary chat with explicit owner approval, exact task lookup, validated result receipt and conservative ambiguous-write reconciliation.
 - Added optional Worker-backed durable status inside Activities, manual/60-second refresh while open, and honest reporting of reminder due records rather than claiming notification delivery. No Worker schema, provider default, Firebase, or billing change.
 - 156 automated tests (eight new), frontend/Worker typechecks, production build and two compiled UI simulations passed. Owner live acceptance and closed-tab due-status verification remain separate. [Phase 7 guide](PHASE-7-CHAT-AUTOMATION.md). No merge/deploy.
+
+## 2026-12-29 — Phase 9 local project files
+
+- Owner-selected browser folder with a read-only picker, explicit local chat
+  commands and matching settings panel. Sensitive paths, common secret file
+  names, traversal, oversized/binary files and runaway scans are rejected.
+  Results remain session-only, excluded from prior model/saved chat context;
+  disconnect drops the handle and clears local turns.
+- Four new tests; 174 total automated tests, Worker/frontend typechecks and
+  production build pass. Chromium executable is missing from this review
+  environment; a real native folder picker test remains necessary.
+- Vercel frontend setup notes retain the authenticated Worker and document
+  server-only key rules. No backend migration, deployed testing, merge, or
+  paid calls performed.
