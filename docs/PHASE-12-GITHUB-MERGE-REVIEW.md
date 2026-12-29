@@ -42,8 +42,13 @@ It is not sent to an AI provider.
 - Vercel-mode production build passes (VITE_VERCEL_PROXY=true npm run build).
 - The optional production-UI Chromium smoke is in
   `tests/github-merge-review-ui.smoke.mjs`; use a local Playwright installation
-  and Chromium binary. The cloud environment contains Chromium's launcher but
-  not its executable, so this smoke did not run here.
+  and Chromium binary. A local headless Chromium fallback ran the production app smoke successfully.
+  It verified mobile and desktop layout bounds, consent denial and approval,
+  exact branch comparison, contextual follow-up, Settings permission revocation,
+  private mode, and unsigned access. Mock GitHub API prevents remote mutations.
+  A separate owner/guest invitation Settings smoke verified actual gateway/SQLite
+  redemption, free provider access, diagnostics isolation and revocation with
+  synthetic auth; no inference calls.
 - A real uncached public GitHub request from the cloud timed out; the automated
   tool checks use synthetic API replies. The owner's real browser and live
   network acceptance remain unverified.
