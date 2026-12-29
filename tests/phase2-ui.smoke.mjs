@@ -425,9 +425,9 @@ click("Back to chat");
 type("Explain banana trees");
 await until(() => button("Send") && !button("Send").disabled, "send input");
 click("Send");
-await until(() => confirmation(), "automatic Groq first-use consent");
+await until(() => confirmation(), "remember automatic free routing consent");
 assert.equal(requests.length, 0);
-confirmButton("Connect provider").click();
+confirmButton("Enable automatic routing").click();
 await until(
   () => w.document.body.textContent.includes("Mocked response"),
   "stream completes",
@@ -566,10 +566,10 @@ responseMode="markdown";
 type("Explain ML roadmap");
 await until(() => !button("Send").disabled, "Markdown request ready");
 click("Send");
-await until(()=>confirmation(),"Gemini detailed first-use consent");
-confirmButton("Connect provider").click();
+// Remembered automatic approval also covers the detailed free provider.
 await until(() => countNow()===beforeMarkdown+1 && input().value==="", "Markdown answer saved");
 assert.equal(requests.at(-1).provider,"gemini");
+assert.equal(confirmation(),null);
 assert.ok(!JSON.stringify(requests.at(-1)).includes("PRIVATE_MEMORY_SENTINEL"));
 const markdownPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
 assert.equal(markdownPanel.querySelector("h2").textContent,"Roadmap");
@@ -626,20 +626,15 @@ responseMode="length";
 type("Give me another longer answer");
 await until(()=>!button("Send").disabled,"retry setup");
 click("Send");
-await until(()=>confirmation(),"renew Gemini consent");
-confirmButton("Connect provider").click();
+// Returning to Auto preserves the remembered free-provider permission.
 await until(()=>button("Retry reply"),"retry available");
 responseMode="default";
 click("Retry reply");
 await until(()=>countNow()===beforeMarkdown+3 && input().value==="", "fresh retry completes");
 assert.equal(button("Retry reply"),undefined);
 click("AI model settings");
-const fallbackToggle=await until(()=>w.document.querySelector('input[type="checkbox"]'),"fallback toggle");
-fallbackToggle.click();
-await until(()=>confirmation(),"fallback approval");
-confirmButton("Allow provider fallback").click();
-await closeConfirmation();
-await until(()=>fallbackToggle.checked,"Gemini session consent");
+const fallbackToggle=await until(()=>w.document.querySelector('[aria-label="Remember automatic free routing"]'),"remembered fallback toggle");
+assert.equal(fallbackToggle.checked,true);
 click("Back to chat");
 responseMode="rate-limit";
 type("Explain a fallback example");
@@ -648,6 +643,7 @@ const beforeFallback=requests.length;
 click("Send");
 await until(()=>countNow()===beforeMarkdown+4 && input().value==="", "fallback answered");
 assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini","cloudflare","openrouter"]);
+assert.equal(confirmation(),null);
 assert.ok(requests.every(r=>!JSON.stringify(r).includes("PRIVATE_MEMORY_SENTINEL")));
 click("AI model settings");
 await selectSettingsTab("Memory");

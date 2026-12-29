@@ -201,3 +201,17 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
 - 184 automated tests pass. Actual Vercel build command with synthetic
   Firebase metadata produced authenticated model fetch code rather than
   the unconditional error. Both typechecks and standard build pass.
+
+## 2026-12-29 — automatic switching without repeated approvals
+
+- New per-account/device remembered free routing permission replaces each
+  automatic provider's first-use prompt and previously session-only fallback
+  approval. A single transparent confirmation applies to configured free
+  providers and public continuation. Current configured provider IDs are
+  rechecked on each request and unknown or paid-marked providers excluded.
+- Private/local chat stays local, manual/paid selection and manual
+  cross-provider continuation retain permission, and retry still stops on
+  partial output, cancellation, owner/auth or budget errors.
+- Added three tests for approved free list, fallback and account-isolated
+  permission storage/revocation; 187 tests, typechecks and Vite build pass.
+  Existing UI smoke expectations updated; DOM smoke not run here.
