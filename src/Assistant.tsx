@@ -57,7 +57,7 @@ import {
   retainCallTurn,
 } from "./callConversation";
 import { preferredVoice } from "./voicePreference";
-import { resolveProvider, needsDetailedAnswer } from "./providerPreference";
+import { resolveProvider, needsDetailedAnswer, approvedFreeProviderIds, hasRememberedFreeRouting, rememberFreeRouting } from "./providerPreference";
 import { continuationMessages, mergeContinuation, type PartialReply } from "./continuation";
 import { MAX_ANSWER } from "./chatHistory";
 import { requestWithFallback } from "./providerFallback";
@@ -166,7 +166,7 @@ export default function Assistant({
   const paidCallApproved = useRef(false);
   const [routingMode,setRoutingMode] = useState(() => localStorage.getItem("routing."+uid)==="priority"?"priority":"smart");
   const provider = resolveProvider(providerChoice, providers);
-  const fallbackIds = providers.filter(p=>!p.paid && p.id!=="openai").map(p=>p.id);
+  const fallbackIds = approvedFreeProviderIds(providers);
   const providerName = (id:string) => providers.find(p => p.id === id)?.name ?? id;
   const fallbackNames = fallbackIds.map(providerName).join(", ");
   const consented = useRef(new Set<string>());
@@ -199,7 +199,20 @@ export default function Assistant({
   const [toolVersion, updateTools] = useState(0);
   useEffect(() => () => registry.close(), [registry]);
 
-  const [fallbackEnabled, setFallbackEnabled] = useState(false);
+  const [fallbackEnabled, setFallbackEnabled] = useState(() => hasRememberedFreeRouting(localStorage, uid));
+  function setFreeRoutingApproval(enabled: boolean) {
+    setFallbackEnabled(enabled);
+    rememberFreeRouting(localStorage, uid, enabled);
+    publicContext.clear(); publicCallContext.clear();
+  }
+  async function approveAutomaticRouting(trigger?:HTMLElement) {
+    return confirmation.ask({
+      title: "Enable automatic free-provider routing?",
+      description: "Remember this choice on this device for your account. Auto mode may send your non-sensitive public question and up to six approved public session turns to any configured free Groq, Gemini, Cloudflare or OpenRouter model. If a provider fails before output, it can try the next free provider without asking again. A requested continuation can share its unfinished public text. Private mode, saved memory, local files and prior private calls remain excluded; public call context is a separate opt-in. Confirm your provider accounts stay free-only. Paid OpenAI is never automatic. Disable this permission in AI & models at any time.",
+      confirmLabel: "Enable automatic routing",
+      focusFallback: settingsButton.current,
+    }, trigger);
+  }
   function selectProvider(choice: string) {
     publicContext.clear(); publicCallContext.clear();
     setProviderChoice(choice);
@@ -444,10 +457,9 @@ export default function Assistant({
       consented.current.clear();
       paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
-      setFallbackEnabled(false);
       setProviderStatus(
         next.length
-          ? "Automatic uses configured free providers only. OpenAI must be chosen manually. Confirm each cloud provider before use."
+          ? "Automatic uses configured free providers only. Remember automatic routing once; OpenAI must be chosen manually."
           : "No cloud provider configured. Local models and commands still work.",
       );
     } catch (e) {
@@ -710,7 +722,7 @@ export default function Assistant({
       consented.current.clear();
       paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
-      setFallbackEnabled(false);
+      setFreeRoutingApproval(false);
       selectProvider("");
       show(false);
       tip("On-device AI is ready.");
@@ -1048,13 +1060,25 @@ export default function Assistant({
       else if (provider) {
         const detailed = providerChoice==="auto" && routingMode==="smart" && needsDetailedAnswer(q);
         const selected = resolveProvider(providerChoice,providers,detailed);
-        if (!consented.current.has(selected)) {
+        const automaticFree = providerChoice === "auto" && fallbackIds.includes(selected);
+        let automaticApproved = automaticFree && fallbackEnabled;
+        if (automaticFree && !automaticApproved) {
+          if (!await approveAutomaticRouting() || !mounted.current || (beganInCall && !callLife.isActive())) {
+            tip("Cloud request not sent.");
+            return;
+          }
+          setFreeRoutingApproval(true);
+          automaticApproved = true;
+        } else if (!automaticFree && !consented.current.has(selected)) {
           if (!await approveProvider(selected) || !mounted.current || (beganInCall && !callLife.isActive())) {
             tip("Cloud request not sent.");
             return;
           }
           consented.current.add(selected);
         }
+        // Automatic approval is scoped to known free providers in the current
+        // provider list. It never grants paid or manual-provider consent.
+        const approvedForRequest = automaticApproved ? new Set(fallbackIds) : consented.current;
         if (selected === "openai" && beganInCall && !paidCallApproved.current) {
           const allowed = await confirmation.ask({
             title:"Allow paid OpenAI text replies in this call?",
@@ -1070,8 +1094,8 @@ export default function Assistant({
         if (!privateVoice) setPartial({ q, a: "",provider:selected });
         const payload = beganInCall && allowPublicCallContext ? publicCallContext.payload(q,false) : publicContext.payload(q, beganInCall);
         const result = await requestWithFallback({
-          automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: selected, detailed,
-          configured: providers, consented: consented.current, signal: request.signal,
+          automatic: automaticFree, enabled: automaticApproved, primary: selected, detailed,
+          configured: providers, consented: approvedForRequest, signal: request.signal,
           ask: (id, onText) => {
             receivedProvider=id;
             return askProvider(backend,id,payload,onText,request.signal,id==="openai" && providerChoice==="openai" && consented.current.has(id));
@@ -1195,7 +1219,7 @@ export default function Assistant({
     }
   }
   function continuationProvider(previous:PartialReply) {
-    return providerChoice==="auto" && previous.provider && previous.provider!=="openai" && providers.some(p=>p.id===previous.provider)
+    return providerChoice==="auto" && previous.provider && fallbackIds.includes(previous.provider)
       ? previous.provider : provider;
   }
   async function continueReply(previous:PartialReply) {
@@ -1215,9 +1239,10 @@ export default function Assistant({
       if (callLife.isActive()) endCall();
       stopWake();
       stop();
-      // Even a previously approved provider needs explicit cross-provider
-      // consent for the failed answer's text and original question.
-      if (target==="openai" || target!==previous.provider || !consented.current.has(target)) {
+      // Automatic public continuation follows the remembered free routing
+      // permission. Manual cross-provider and all paid continuations still ask.
+      const automaticContinuation = providerChoice === "auto" && fallbackEnabled && fallbackIds.includes(target);
+      if (!automaticContinuation && (target==="openai" || target!==previous.provider || !consented.current.has(target))) {
         const allowed=await confirmation.ask({
           title:"Continue with "+providerName(target)+"?",
           description:"Alpha will send your original question and up to 3,200 characters of the unfinished answer to "+providerName(target)+". The provider may have different data and billing terms. No other provider will receive this continuation." + (target==="openai" ? " This consumes your paid OpenAI API budget." : " Confirm that your selected account remains free-only."),
@@ -1295,7 +1320,7 @@ export default function Assistant({
       paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
       githubContext.current = emptyGitHubContext();
-      setFallbackEnabled(false);
+      setFreeRoutingApproval(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
     } catch (err) {
@@ -1905,7 +1930,7 @@ export default function Assistant({
                   if (!await approveProvider(next, trigger) || !mounted.current || inFlight.current) return;
                   consented.current.add(next);
                 } else consented.current.clear();
-                setFallbackEnabled(false);
+                if (!next) setFreeRoutingApproval(false);
                 if (next && engine) {
                   engine.close();
                   setEngine(null);
@@ -1948,33 +1973,29 @@ export default function Assistant({
               onChange={event=>{
                 const mode=event.target.value==="priority"?"priority":"smart";
                 setRoutingMode(mode);localStorage.setItem("routing."+uid,mode);
-                setFallbackEnabled(false);consented.current.clear();publicContext.clear();publicCallContext.clear();
+                consented.current.clear();publicContext.clear();publicCallContext.clear();
               }}>
               <option value="smart">Smart (Gemini detailed, Groq quick)</option>
               <option value="priority">Groq first for every question</option>
             </select>
           </label>}
-          {providerChoice === "auto" && fallbackIds.length > 1 && (
+          {providerChoice === "auto" && (
             <label>
-              <input type="checkbox" checked={fallbackEnabled} disabled={busy}
+              <input type="checkbox" checked={fallbackEnabled} disabled={busy || !fallbackIds.length}
+                aria-label="Remember automatic free routing"
                 onChange={async (event) => {
                   if (!event.currentTarget.checked) {
-                    setFallbackEnabled(false);
-                    fallbackIds.forEach(id => consented.current.delete(id));
+                    setFreeRoutingApproval(false);
+                    consented.current.clear();
                     return;
                   }
                   const trigger = event.currentTarget;
-                  const accepted = await confirmation.ask({
-                    title: "Allow approved provider fallback this session?",
-                    description: "Automatic routing may start with Gemini for detailed questions or Groq for quick chat. Only if a provider temporarily fails before output, Alpha may send the same public question and approved public session context to the next configured provider: " + fallbackNames + ". One attempt per provider; all attempts use the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
-                    confirmLabel: "Allow provider fallback",
-                    focusFallback: settingsButton.current,
-                  }, trigger);
+                  const accepted = await approveAutomaticRouting(trigger);
                   if (!accepted || !mounted.current || inFlight.current) return;
-                  fallbackIds.forEach(id => consented.current.add(id));
-                  setFallbackEnabled(true);
+                  setFreeRoutingApproval(true);
                 }} />
-              Use approved fallback providers (this session): {fallbackNames}
+              Remember automatic free routing on this device
+              <small>{fallbackEnabled ? "Enabled. Auto mode switches free providers without additional prompts." : "Confirm once to enable automatic switching for public chat."} {fallbackNames}</small>
             </label>
           )}
           <button
