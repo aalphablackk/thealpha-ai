@@ -215,3 +215,16 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
 - Added three tests for approved free list, fallback and account-isolated
   permission storage/revocation; 187 tests, typechecks and Vite build pass.
   Existing UI smoke expectations updated; DOM smoke not run here.
+
+## 2026-12-29 — hybrid free providers and settings wrapping
+
+- The owner had Vercel provider keys but only Worker-side providers were
+  visible. Explicit free-provider mode now retains verified free Worker
+  providers and adds Vercel key/model pairs, preferring the configured
+  Vercel pair for duplicate provider IDs. Direct cases claim shared D1
+  quota, Worker cases retain Worker enforcement; paid and unknown routes
+  denied. One new mixed-provider regression test; 188 passed.
+- Reported screenshot showed note text flowing down the checkbox's tiny
+  grid column. Wrapped title and note into the same second grid cell,
+  with helper text and actual configured names on separate readable lines.
+  Build/typechecks pass; real browser visual test not yet done.

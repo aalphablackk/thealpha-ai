@@ -177,3 +177,27 @@ and inspect its exact error. Default mode lists Worker-configured providers;
 optional direct free-provider mode still requires a key/model pair, owner
 verification and the shared Worker quota route. 184 tests passed and the
 actual generated Vercel bundle contains authenticated gateway requests.
+
+## Hybrid free-provider list and layout repair
+
+When `ALPHA_VERCEL_FREE_PROVIDERS=true`, the owner-authenticated Vercel
+function now combines the Worker-hosted free provider list (including
+native Cloudflare Workers AI) with valid Vercel key/model pairs. If both
+locations define the same provider, the Vercel pair wins. Its request first
+claims the same persistent D1 daily quota. Worker-held providers are
+forwarded normally and claim quota in the Worker once, not twice. Paid
+and unknown providers are excluded from hybrid mode. Existing default
+proxy mode is unchanged.
+
+A deployment-branch PR updates only the existing Worker index with the
+owner-only quota endpoint; the existing bindings, account, keys and free
+plan remain unchanged. Authenticated live quota and actual model account
+availability still require owner testing.
+
+For Groq/Gemini/OpenRouter each needs an actual account key and model
+identifier. Only configure free accounts, and never prefix provider
+secrets with VITE_. The exact model's free-tier access must be verified
+in that account; provider availability is not guaranteed by the app.
+The direct-mode toggle remains explicit. The settings panel now lists
+connected provider names and uses a proper wide help-copy column.
+188 tests passed; the actual visual rendering is awaiting review.
