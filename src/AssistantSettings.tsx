@@ -6,7 +6,7 @@ const categories = [
   { id: "voice", title: "Voice & audio", description: "Replies, speaking voice and microphone settings.", icon: AudioLines },
   { id: "privacy", title: "Privacy", description: "Decide what stays on-device and what may use the cloud.", icon: ShieldCheck },
   { id: "memory", title: "Memory", description: "View, manage or delete the facts you choose to save.", icon: Database },
-  { id: "tools", title: "Connected tools", description: "Review public lookup permissions and the optional browser companion.", icon: Link2 },
+  { id: "tools", title: "Connected tools", description: "Manage public research, local files and the optional browser companion.", icon: Link2 },
   { id: "history", title: "Chat history", description: "Manage your conversation history.", icon: MessageSquare },
 ] as const;
 
