@@ -1448,3 +1448,7 @@ pre {
   .settings-panel {gap:14px;}
 }
 @media(max-width:390px) {.settings-nav button{padding-inline:7px;font-size:12px;gap:6px}.settings-back{padding-inline:8px}}
+
+/* Keep the checkbox and its help copy in separate correctly sized columns. */
+.assistant-settings .free-routing-copy {display:block;min-width:0;grid-column:2;overflow-wrap:anywhere;}
+.assistant-settings .free-routing-copy small {display:block;margin-top:5px;line-height:1.5;}
