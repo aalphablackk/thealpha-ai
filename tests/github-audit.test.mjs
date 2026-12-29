@@ -63,3 +63,66 @@ test("failed and private repo requests cannot produce a verified review",async()
   const tool=githubAuditResearch(async()=>Response.json({full_name:input,private:true,default_branch:"main"}));
   await assert.rejects(tool.execute(input,new AbortController().signal),/unexpected public repository/i);
 });
+
+test("branches are resolved from verified repository context and exact selection is retained", () => {
+  const context = rememberGithubResult(emptyGitHubContext(),"github.public-repo",input,evidence);
+  assert.equal(resolveGithubFollowup("show branches",context),"List public GitHub branches for "+input);
+  assert.equal(resolveGithubFollowup("review branch preview/cart",context),"Audit public repo "+input+" @ preview/cart");
+  const branchContext = rememberGithubResult(context,"github.public-audit",input+" @ preview/cart",evidence);
+  assert.equal(resolveGithubFollowup("check that whole repo",branchContext),"Audit public repo "+input+" @ preview/cart");
+  assert.throws(()=>resolveGithubFollowup("review branch ../main",context),/exact branch name/);
+  assert.throws(()=>resolveGithubFollowup("show branches",emptyGitHubContext()),/which public repository/i);
+});
+
+test("branch audit pins the selected branch and never silently substitutes main", async () => {
+  const calls = [];
+  const repo = "https://api.github.com/repos/"+input;
+  const tool = githubAuditResearch(async(url, options) => {
+    calls.push(url);
+    assert.equal(options.credentials,"omit");
+    if(url === repo) return Response.json({full_name:input,private:false,default_branch:"main"});
+    if(url === repo+"/branches/preview%2Fcart") return Response.json({name:"preview/cart",commit:{sha:ref,commit:{tree:{sha:treeSha}}}});
+    if(url === repo+"/git/trees/"+treeSha+"?recursive=1") return Response.json({sha:treeSha,tree:[]});
+    throw new Error("Unexpected request: "+url);
+  });
+  const registry = createToolRegistry([tool]);
+  const match = registry.match("Audit public repo "+input+" on branch preview/cart");
+  assert.equal(match.input,input+" @ preview/cart");
+  registry.approve(tool.id);
+  const result = await registry.run(tool.id,match.input);
+  assert.equal(result.fields.find(f=>f.label==="Commit").value,ref+" · preview/cart");
+  assert.equal(calls.length,3);
+  for(const branch of ["../main","a?x=y","a#b","https://example.com","foo/.git",".main","a/"])
+    assert.throws(()=>tool.validate(input+" @ "+branch),/exact branch name/);
+});
+
+test("branch listing is bounded, consent-gated and rejects private repositories", async () => {
+  const {githubBranches} = await import("../src/githubBranches.ts");
+  const calls = [];
+  const repo = "https://api.github.com/repos/"+input;
+  const tool = githubBranches(async(url,options)=>{
+    calls.push(url);
+    assert.equal(options.credentials,"omit");
+    if(url===repo) return Response.json({full_name:input,private:false,default_branch:"main"});
+    assert.equal(url,repo+"/branches?per_page=12");
+    return Response.json([
+      {name:"main",commit:{sha:ref}},
+      {name:"feature/checkout",commit:{sha:treeSha}},
+      {name:"../unsafe",commit:{sha:fileSha}},
+      {name:"feature/invalid",commit:{sha:"not-a-sha"}}
+    ],{headers:{link:'<https://api.github.com/example?page=2>; rel="next"'}});
+  });
+  const registry = createToolRegistry([tool]);
+  const match=registry.match("List public GitHub branches for "+input);
+  assert.equal(match.id,"github.public-branches");
+  await assert.rejects(registry.run(tool.id,input),/not approved/);
+  assert.equal(calls.length,0);
+  registry.approve(tool.id);
+  const result=await registry.run(tool.id,input);
+  assert.equal(calls.length,2);
+  assert.ok(result.fields.some(f=>f.label==="feature/checkout"));
+  assert.ok(result.fields.some(f=>f.value.includes("More branches")));
+  assert.doesNotMatch(formatResearch(result),/unsafe|feature\/invalid/);
+  const privateTool=githubBranches(async()=>Response.json({full_name:input,private:true}));
+  await assert.rejects(privateTool.execute(input,new AbortController().signal),/not verified as public/);
+});
