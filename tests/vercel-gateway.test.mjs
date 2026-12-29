@@ -183,3 +183,23 @@ test("hybrid free routing retains native Worker provider and prefers configured 
   assert.equal(denied.status,400);
   assert.deepEqual(seen,[WORKER+"/model/providers"]);
 });
+
+test("owner-only diagnostic shows environment presence without disclosing credentials or model names", async()=>{
+  const config={...env, ALPHA_VERCEL_FREE_PROVIDERS:"false",GROQ_API_KEY:"synthetic_secret",GROQ_MODEL:"private-model",GEMINI_API_KEY:"synthetic-key"};
+  let calls=0;
+  const send=async(url)=>{calls++;assert.equal(url,WORKER+"/model/providers");return Response.json([{id:"openrouter",name:"Router",model:"worker-model"}]);};
+  assert.equal((await vercelGateway(req("/model/diagnostics","GET",undefined,{auth:null}),config,send)).status,401);
+  assert.equal(calls,0);
+  const blocked=await vercelGateway(req("/model/diagnostics"),config,async()=>Response.json({error:"denied"},{status:403}));
+  assert.equal(blocked.status,403);
+  const response=await vercelGateway(req("/model/diagnostics"),config,send);
+  const text=await response.text();
+  assert.equal(response.status,200);
+  assert.equal(calls,1);
+  assert.ok(!text.includes("synthetic") && !text.includes("private-model") && !text.includes("worker-model"));
+  assert.deepEqual(JSON.parse(text),{directEnabled:false,diagnostics:[
+    {id:"groq",keyPresent:true,modelPresent:true,validPair:true,workerConfigured:false},
+    {id:"gemini",keyPresent:true,modelPresent:false,validPair:false,workerConfigured:false},
+    {id:"openrouter",keyPresent:false,modelPresent:false,validPair:false,workerConfigured:true},
+  ]});
+});
