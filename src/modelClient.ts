@@ -1,3 +1,4 @@
+import { VERCEL_PROXY, serviceOrigin, serviceUrl } from "./serviceEndpoint";
 import { readModelStream } from "./modelStream";
 import type { ChatMessage } from "./modelHistory";
 export { modelHistory } from "./modelHistory";
@@ -7,23 +8,24 @@ export type ProviderOption = { id: string; name: string; model: string; paid?: b
 export type PaidBudgetStatus = {month:string;limitMicro:number;reportedMicro:number;reservedMicro:number;inputTokens:number;outputTokens:number;requests:number;settled:number};
 function endpoint() {
   const value = import.meta.env.VITE_MODEL_WORKER_URL?.trim();
+  if (import.meta.env.VITE_VERCEL_PROXY === "true") return VERCEL_PROXY;
   if (value) {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.origin !== value.replace(/\/$/, "")) throw Error("Invalid model service origin.");
-    return url.origin + "/model";
+    const origin = serviceOrigin(value);
+    if (!origin) throw Error("Invalid model service origin.");
+    return origin;
   }
-  return import.meta.env.DEV ? "/__alpha/model" : "";
+  return import.meta.env.DEV ? "/__alpha" : "";
 }
 async function request(path: string, backend: Backend | null, init: RequestInit = {}) {
   const base = endpoint();
   if (!base) throw Error("No model gateway configured.");
   const headers = new Headers(init.headers);
-  if (base.startsWith("https:")) {
+  if (base.startsWith("https:") || base === VERCEL_PROXY) {
     const user = backend?.auth.currentUser;
     if (!user) throw Error("Sign in to use the model gateway.");
     headers.set("Authorization", "Bearer " + await user.getIdToken());
   }
-  const res = await fetch(base + path, { ...init, headers, redirect: "error", cache: "no-store", credentials: "omit" });
+  const res = await fetch(serviceUrl(base, "/model" + path), { ...init, headers, redirect: "error", cache: "no-store", credentials: "omit" });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new ProviderRequestError(typeof body.error === "string" ? body.error : "Model service unavailable.", body.retryable === true);
