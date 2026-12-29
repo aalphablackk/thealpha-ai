@@ -190,3 +190,14 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
 - 183 tests passed, Worker and frontend typechecks and production build
   passed. No inference requests, credentials or production backend changes.
   Verify the Vercel runtime after its Git-triggered deploy.
+
+## 2026-12-29 — Vercel build enables gateway automatically
+
+- Live API returned expected unsigned 401, but Vercel's browser bundle had
+  compiled the request function to an unconditional "No model gateway
+  configured" exception. Set VITE_VERCEL_PROXY=true in the Vercel-only
+  build command. No runtime credentials, auth checks, or provider policy
+  changed; regular npm build stays compatible with Firebase Hosting.
+- 184 automated tests pass. Actual Vercel build command with synthetic
+  Firebase metadata produced authenticated model fetch code rather than
+  the unconditional error. Both typechecks and standard build pass.
