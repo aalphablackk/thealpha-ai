@@ -38,6 +38,7 @@ import { makeMemory, memoryIntent, matchingFacts, localMemoryContext } from "./m
 import { createPublicConversation } from "./publicConversation";
 import { createToolRegistry, formatResearch } from "./toolRegistry";
 import { githubResearch } from "./githubResearch";
+import { githubProfileResearch } from "./githubProfileResearch";
 import { githubReadmeResearch } from "./githubReadmeResearch";
 import { paperResearch } from "./paperResearch";
 import { referenceResearch } from "./referenceResearch";
@@ -179,7 +180,7 @@ export default function Assistant({
   const [publicContext] = useState(createPublicConversation);
   const [publicCallContext] = useState(createPublicConversation);
   const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
-  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubResearch(), referenceResearch(), paperResearch()]));
+  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubResearch(), referenceResearch(), paperResearch()]));
   const [toolVersion, updateTools] = useState(0);
   useEffect(() => () => registry.close(), [registry]);
 
@@ -713,6 +714,7 @@ export default function Assistant({
     }
     stopWake();
     setActivities(false);
+    if (chatHome) show(false);
     const beganInCall = callLife.isActive();
     const privateVoice = beganInCall && spoken;
     if (beganInCall && isEndCallIntent(original)) {
@@ -886,6 +888,7 @@ export default function Assistant({
         catch (error) {
           if (!privateVoice) addSessionTurn(q, (error as Error).message);
           else if (callLife.isActive()) say((error as Error).message, true, true);
+          if (!privateVoice && draftLatest.current.trim()===original) compose("");
           complete = true;
           return;
         }
@@ -1790,13 +1793,13 @@ export default function Assistant({
           {wakeStatus && <small className="wake-status" role="status">{wakeStatus}</small>}
         </div>
       )}
-      {chatHome && !call && !wake && !activities && !settings && (
+      {chatHome && !hasTranscript && !call && !wake && !activities && !settings && (
         <small className="call-disclosure">
           Voice calls use browser speech. Wake detection is local and off until enabled.
         </small>
       )}
       {!chatHome && !call && replyControl}
-      {!call && !activities && !settings && (
+      {!chatHome && !call && !activities && !settings && (
         <button
           className={"orb " + (last ? "small" : "")}
           disabled={busy && !cloud}
@@ -2195,8 +2198,13 @@ export default function Assistant({
             <p>
               {call
                 ? "Your spoken turns stay private. Type a message anytime or ask Alpha to write an answer in chat."
-                : "Ask a question, plan your day or explore an idea. Speak and pause to send, or type below."}
+                : "Ask a question, plan your day or explore an idea. Type below, or use the microphone."}
             </p>
+            {chatHome && !call && <div className="chat-starters" aria-label="Things Alpha can do">
+              <button type="button" onClick={()=>compose("Check my GitHub")}>Check my GitHub</button>
+              <button type="button" onClick={()=>compose("Find jobs")}>Find jobs</button>
+              <button type="button" onClick={()=>compose("What can you do?")}>Explore capabilities</button>
+            </div>}
           </div>
         ))}
       {chatHome && hasTranscript && !settings && !activities && showLatest && (
@@ -2273,7 +2281,7 @@ export default function Assistant({
           </button>
         )}
       </form>
-      <div className="quick">
+      {(!chatHome || (!hasTranscript && !settings && !activities && !call)) && <div className="quick">
         <button
           disabled={busy}
           onClick={() =>
@@ -2308,7 +2316,7 @@ export default function Assistant({
         >
           Draft prompt
         </button>
-      </div>
+      </div>}
       {confirmation.dialog}
     </aside>
   );
