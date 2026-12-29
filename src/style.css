@@ -1370,3 +1370,28 @@ pre {
 .activity-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
 .activity-section-heading .link { display:inline-flex; align-items:center; gap:6px; }
 .activity-panel p { color: var(--muted); font-size:13px; }
+
+/* Chat-first release: no decorative orb or repeated actions taking transcript space.
+   A single bounded flex column keeps the composer and scroll area in view. */
+.chat-home {padding-inline:clamp(8px,2vw,26px); min-width:0;}
+.chat-home .chat-layout {flex:1 1 0; align-items:stretch; padding:0; gap:0;}
+.chat-home .conversation {height:auto; flex:1 1 auto; align-self:stretch; width:min(100%,950px); max-width:950px; overflow:hidden; padding:clamp(6px,1.2dvh,14px) clamp(4px,2vw,18px) max(8px,env(safe-area-inset-bottom));}
+.conversation > .row {flex-wrap:nowrap; min-width:0; min-height:40px; gap:8px;}
+.conversation > .row strong {white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; font-size:clamp(14px,2.5vw,19px);}
+.conversation .chat-actions {flex-shrink:0;}
+.conversation .state {margin:0 auto;padding:2px 6px; font-size:11px;}
+.conversation .answers {margin-top:4px; padding:8px clamp(3px,1vw,10px) 14px; scrollbar-width:thin; scrollbar-color:#334b62 transparent;}
+.conversation .answers::-webkit-scrollbar {display:block;width:6px;}
+.conversation .answers::-webkit-scrollbar-thumb {background:#334b62;border-radius:8px;}
+.conversation .answers section {gap:5px;padding:8px 0 16px;border-bottom:1px solid #20304466;}
+.conversation .answers .user-message {margin-top:6px; max-width:min(82%,680px);}
+.conversation .answers .alpha-message {padding:5px 0 2px;}
+.conversation .ask {flex:none; min-height:54px; width:100%; gap:6px;}
+.conversation .ask textarea {min-width:0; flex:1 1 auto;}
+.conversation .ask button {flex:none; min-width:42px; min-height:42px;}
+.conversation > .hint[role="status"] {margin:2px 0;max-height:44px;overflow-y:auto;text-align:center;}
+.conversation .chat-starters {display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:14px auto 0;max-width:650px;}
+.conversation .chat-starters button {border:1px solid var(--edge);background:#101f32;min-height:42px;font-size:13px;}
+.conversation .conversation-empty p {max-width:480px;}
+@media(max-width:390px){.chat-home .conversation{padding-inline:2px}.conversation .chat-actions{gap:2px}.conversation .icon-control{width:31px;min-width:31px;height:34px}.conversation .ask button{min-width:37px}}
+@media(max-height:580px){.chat-home header{height:40px}.conversation .quick{display:none}.conversation .state{margin:0}.conversation .chat-starters{margin-top:4px}.conversation .call-surface{max-height:36dvh;overflow:auto}}

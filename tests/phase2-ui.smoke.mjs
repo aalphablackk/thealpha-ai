@@ -215,6 +215,15 @@ w.fetch = async (url, init = {}) => {
     assert.equal(new URL(url).searchParams.get("query.bibliographic"),"edge computing");
     return Response.json({status:"ok",message:{items:[{DOI:"10.1234/sample",title:["Edge research"],published:{"date-parts":[[2025]]},"container-title":["Journal X"]}]}});
   }
+  if (url === "https://api.github.com/users/octocat") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    return Response.json({login:"octocat",name:"Profile Fixture",public_repos:1,bio:"Public portfolio"});
+  }
+  if (url === "https://api.github.com/users/octocat/repos?type=owner&sort=updated&direction=desc&per_page=6") {
+    researchRequests.push(url);
+    return Response.json([{private:false,name:"Hello-World",full_name:"octocat/Hello-World",owner:{login:"octocat"},description:"Example repo",language:"JavaScript",stargazers_count:2}]);
+  }
   if (url === "https://api.github.com/repos/octocat/Hello-World") {
     researchRequests.push(url);
     assert.equal(init.credentials,"omit");
@@ -918,6 +927,24 @@ await until(
   () => w.localStorage.getItem("career.demo") === null,
   "career profile removed",
 );
+// Reproduce the owner's exact two-step public profile lookup after returning to chat.
+click("Chat");
+await until(()=>input(),"chat composer returned");
+const profileRequests=researchRequests.length, modelRequests=requests.length;
+type("can you check my github?");click("Send");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Send me your public GitHub profile"),"natural profile clarification");
+assert.equal(requests.length,modelRequests);
+assert.equal(researchRequests.length,profileRequests);
+type("https://github.com/octocat");click("Send");
+await until(()=>confirmation(),"profile approval");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Profile Fixture"),"profile result");
+assert.equal(researchRequests.length,profileRequests+2);
+assert.equal(requests.length,modelRequests);
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat']"));
+assert.ok(w.document.querySelector(".conversation form.ask"));
+assert.equal(w.document.querySelector(".conversation .orb"),null);
+assert.equal(w.document.querySelector(".conversation .quick"),null);
 console.log(
   "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context exclusion, ordinary session-only memory chat, Settings-only management, no cloud leak, visible research success/failure, README excerpts and sourced DOI metadata, independent tool consent/denial, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
