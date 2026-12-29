@@ -173,3 +173,18 @@ Firebase config remain in Vercel. All 184 tests and both builds passed.
 The compiled Vercel output was checked for actual authenticated gateway
 code, not just the route string. Live owner provider list remains a separate
 acceptance gate.
+
+## Remembered automatic free-provider routing
+
+Automatic mode asks once for account/device-specific permission to send
+public chat and associated allowed public context to configured free
+providers. It remembers the choice and can choose the best free provider
+or automatically retry another once before output. Settings → AI & models →
+Remember automatic free routing can revoke the permission; local-only
+selection or clearing chat also revokes it. Refreshing providers or changing
+automatic routing preference no longer causes repeated approval prompts.
+Private mode, private file reads, saved memory, paid OpenAI, independent
+tool permissions and public call context controls remain separate.
+187 automated tests, typechecks and build pass. The prior compiled UI smoke
+script was adapted to the changed approval behavior but not run in this
+environment; live provider calls remain an owner test.
