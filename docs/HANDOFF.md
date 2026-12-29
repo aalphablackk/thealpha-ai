@@ -138,3 +138,14 @@ grant stored by the app. Disconnect clears the folder and local chat results.
 The existing isolated browser companion stays independent. No cloud runtime,
 authentication, automation, or paid provider changes. Real Windows picker
 and Vercel deployment are owner acceptance steps.
+
+## Phase 10 — Vercel gateway review
+
+See [Vercel deployment, environment variables and rollback](PHASE-10-VERCEL-GATEWAY.md).
+The optional same-origin Vercel function delegates authentication, rate limits,
+paid accounting and automation persistence to the existing Worker. An optional
+free-only Vercel provider mode accepts server environment keys but requires an
+updated Worker with the shared owner-only durable quota endpoint. Firebase
+Hosting and ordinary local development remain available. Natural local-file
+commands now work without a slash; actual local access stays read-only and
+session-only. No real deployment, paid call or main merge.
