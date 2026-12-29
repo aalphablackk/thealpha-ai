@@ -229,6 +229,19 @@ w.fetch = async (url, init = {}) => {
     researchRequests.push(url);
     return Response.json([{private:false,name:"Hello-World",full_name:"octocat/Hello-World",owner:{login:"octocat"},description:"Example repo",language:"JavaScript",stargazers_count:2}]);
   }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/branches?per_page=12") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    return Response.json([{name:"master",commit:{sha:"a".repeat(40)}},{name:"feature/cart",commit:{sha:"d".repeat(40)}}]);
+  }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/branches/feature%2Fcart") {
+    researchRequests.push(url);
+    return Response.json({name:"feature/cart",commit:{sha:"d".repeat(40),commit:{tree:{sha:"e".repeat(40)}}}});
+  }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/git/trees/"+"e".repeat(40)+"?recursive=1") {
+    researchRequests.push(url);
+    return Response.json({sha:"e".repeat(40),truncated:false,tree:[]});
+  }
   if (url === "https://api.github.com/repos/octocat/Hello-World/branches/master") {
     researchRequests.push(url);
     return Response.json({commit:{sha:"a".repeat(40),commit:{tree:{sha:"b".repeat(40)}}}});
@@ -993,6 +1006,22 @@ await until(()=>researchRequests.length>=beforeAudit+4,"last repository follow-u
 await until(()=>input().value==="","follow-up rendered");
 assert.equal(requests.length,modelRequests);
 
+type("show branches");click("Send");
+await until(()=>confirmation(),"branch lookup permission");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Public branches: octocat/Hello-World"),"branch list rendered");
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World/tree/"+"d".repeat(40)+"']"));
+await until(()=>input().value==="","branch list complete");
+type("review branch feature/cart");click("Send");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("d".repeat(40)+" · feature/cart"),"branch review pinned to selected commit");
+await until(()=>input().value==="","branch review complete");
+assert.equal(requests.length,modelRequests);
+const branchBefore=researchRequests.length;
+type("check that whole repo");click("Send");
+await until(()=>researchRequests.length>=branchBefore+3,"selected branch follow-up");
+await until(()=>input().value==="","branch follow-up complete");
+assert.ok(researchRequests.slice(branchBefore).some(url=>url.endsWith("/branches/feature%2Fcart")));
+assert.equal(requests.length,modelRequests);
 assert.ok(w.document.querySelector(".conversation form.ask"));
 assert.equal(w.document.querySelector(".conversation .orb"),null);
 assert.equal(w.document.querySelector(".conversation .quick"),null);
