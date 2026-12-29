@@ -175,3 +175,18 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
   passed. Vercel live deployment, account sign-in, real provider calls and real
   local picker remain acceptance gates. No provider charges or production
   hosting writes made.
+
+## 2026-12-29 — Vercel runtime packaging repair
+
+- Production runtime log confirmed the shared worker/modelGateway.ts source
+  was missing from the function bundle. Declare its three-file dependency
+  closure explicitly with Vercel includeFiles and defer loading it until
+  optional authorized direct-provider requests. The normal proxy can cold
+  start with no TypeScript provider source in its package.
+- Isolated deployment-directory tests exercise the actual function entry,
+  standard proxy with absent optional files, and free-provider mode with
+  included files. Missing optional modules produce a controlled 502 rather
+  than crashing the process.
+- 183 tests passed, Worker and frontend typechecks and production build
+  passed. No inference requests, credentials or production backend changes.
+  Verify the Vercel runtime after its Git-triggered deploy.
