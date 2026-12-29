@@ -95,3 +95,57 @@ Owner reports text replies now behaving well and has deferred physical voice che
 
 ### Noise-aware voice review
 Owner reported fan interference and wants natural spoken interruption. Actual recognition now optionally uses a constrained microphone track on supported desktop Chromium, with confirmed-settings status and local signal meter, bounded no-speech/finalization feedback and cancellation cleanup. Calibrate ambient fan level before playback; local sustained-energy interruption opens the next speech turn automatically. Actual acoustic performance and wake availability remain unverified. See [Windows and fan retest](PHASE-2-CONVERSATION.md#real-device-windows-verification). No paid service, remote wake or recording added.
+
+## 23 December: staged release and Phase 3
+
+Owner approved Phase 2 promotion; main is 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d (PR #4). Physical voice tests and refinements live on feature/phase-2-voice-validation; app voice remains experimental. Current branch feature/phase-3-memory-research adds owner-controlled memory, public-only session context and read-only tool registry with GitHub/Wikipedia references. Review [Phase 3 handoff](PHASE-3-MEMORY-RESEARCH.md) before editing. No merge or deploy of Phase 3.
+
+### Phase 3 owner feedback: keep research and memory conversational
+
+The first local review requested ordinary chat bubbles for memory and a settings-only manager, and reported a silent GitHub lookup. The review branch now includes session-only memory replies in the existing transcript, a collapsed Manage memory section, visible read-only lookup progress and failure responses, and Wikipedia search excerpts. No API keys or Firebase rules changed. See [latest owner retest](PHASE-3-MEMORY-RESEARCH.md#owner-review-refinement--23-december). Broader research planning and real-device voice acceptance remain outstanding. Same PR #5, no merge or deploy.
+
+### Phase 3 public evidence expansion
+The next review adds distinct no-key GitHub README and Crossref scholarly metadata tools, alongside existing repository and Wikipedia lookups, using the same registry and chat bubbles. See [Phase 3 review instructions](PHASE-3-MEMORY-RESEARCH.md#next-review-slice--explicit-public-projectdocument-and-academic-evidence). GitHub README verified against the real public repository; Crossref timed out from this development environment and remains a real-network owner check. Output links are constrained, and untrusted automatic URLs are defanged. Do not treat results as verified source code operation or paper findings. No key, dependency, Firebase rule, production deployment or merge change.
+
+## Phase 4 — dedicated browser companion
+This review branch stacks on the Phase 3 review. Added optional locally token-paired isolated headed Chromium navigation, explicit approval in ordinary chat/settings, read-only exact-host destination constraints, session-only private preview and one-way manual takeover. See [Phase 4 review](PHASE-4-BROWSER-COMPANION.md) for setup/retest. 113 automated tests, both TS checks, production build and compiled simulated UI completed; live headed browser/device acceptance remains open. No merge/deployment.
+
+### Phase 5 durable automation review slice
+Automation Centre adds owner-allowlisted D1-backed one-shot reminders and bounded 6/24-hour public GitHub metadata checks, explicit create/resume/cancel confirmations, status, pause and removal. Shared cron runs independently of existing career digests; claim/revision guards prevent duplicate or stale completion. Reminder is a durable due-status record, not push/email delivery. See [Phase 5 review and rollback](PHASE-5-DURABLE-TASKS.md). Tested 117 unit/integration tests, both typechecks, production build and compiled signed-in panel with SQLite/test identity. Real Worker account, closed-tab cron, Firebase auth, live sources and delivery remain unverified. Additive D1 table; private owner configuration stays blank in source. No deployment, paid service or merge.
+
+## Phase 6 — release hardening review slice
+Stacked after Phase 5. Added bounded versioned owner-controlled workspace backup, strict validation, explicit restore-copy confirmation, fresh IDs, duplicate detection, and owner-scoped collision-checking Firestore transactions. Added WebSocket blocking in automatic browser preview and closed-page status correctness. See [Phase 6 review](PHASE-6-RELEASE-HARDENING.md). 129 tests, both type checks, production build, full-app and two targeted UI simulations passed. Firebase emulator scenario for owner restore and cross-account denial is added but not yet run (temporary CLI install did not finish in review window). Real hardware, deployed account, Firebase and Worker operations remain acceptance gates. No merge, billing or deployment.
+
+## Optional OpenAI provider review (after Phase 6)
+
+Separate stacked branch `feature/openai-optional-provider`, based on `feature/phase-6-release-hardening`. No merge or deployment. Read [setup, privacy, budget and code walkthrough](OPENAI-OPTIONAL-PROVIDER.md). Free providers remain the automatic default; paid OpenAI is explicit and disabled by default. Mocked gateway/ledger tests, local HTTP smoke, TypeScript and build pass. Owner acceptance requires a private API key, deliberately enabled API billing and a real-device trial. Native OpenAI Realtime remains separate.
+
+## Separate native speech-to-speech review
+
+Branch feature/openai-realtime-voice follows optional OpenAI text. [Setup and limitations](OPENAI-NATIVE-VOICE.md): local WebRTC, separate paid consent, single-call ownership, server watchdog and trusted usage sideband. Free call fallback remains. No hosted native route; real API and hardware acceptance pending.
+
+## Phase 7 — chat-native durable schedules
+
+Branch `feature/phase-7-chat-automation` stacks on `feature/openai-realtime-voice`. The deterministic local parser and owner-approved chat flow use the existing durable Worker; Activities reads actual status. No model invocation or uncontrolled outside action. [Setup, acceptance and limitations](PHASE-7-CHAT-AUTOMATION.md). 156 tests, both TypeScript checks, production build and two compiled UI simulations pass. Live account, cron, push notifications and device acceptance are not proven. No merge or deployment.
+
+## Phase 9 — owner-selected local folder (review)
+
+Stacked on the Phase 8B settings/repository review. See
+[Phase 9 local files and Vercel setup](PHASE-9-LOCAL-FILES.md). A read-only native
+folder picker and explicit local chat commands expose bounded text inspection
+without an HTTP local bridge, cloud transmission or persistent filesystem
+grant stored by the app. Disconnect clears the folder and local chat results.
+The existing isolated browser companion stays independent. No cloud runtime,
+authentication, automation, or paid provider changes. Real Windows picker
+and Vercel deployment are owner acceptance steps.
+
+## Phase 10 — Vercel gateway review
+
+See [Vercel deployment, environment variables and rollback](PHASE-10-VERCEL-GATEWAY.md).
+The optional same-origin Vercel function delegates authentication, rate limits,
+paid accounting and automation persistence to the existing Worker. An optional
+free-only Vercel provider mode accepts server environment keys but requires an
+updated Worker with the shared owner-only durable quota endpoint. Firebase
+Hosting and ordinary local development remain available. Natural local-file
+commands now work without a slash; actual local access stays read-only and
+session-only. No real deployment, paid call or main merge.

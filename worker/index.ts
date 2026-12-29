@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { configuredProviders, modelChat, type ModelEnv } from "./modelGateway.ts";
+import { automationRoute, runAutomationDue } from "./automation.ts";
+import { configuredProviders, modelChat, openAIBudgetStatus, readBounded, type ModelEnv } from "./modelGateway.ts";
+import { d1PaidBudget } from "./openaiBudget.ts";
 import {
   fetchBoards,
   nextRun,
@@ -9,7 +11,7 @@ import {
   type Feed,
   type Schedule,
 } from "../src/career/search.ts";
-type Env = ModelEnv & { FIREBASE_PROJECT_ID: string; APP_ORIGIN: string; DB: D1Database; MODEL_OWNER_UID?: string };
+type Env = ModelEnv & { FIREBASE_PROJECT_ID: string; APP_ORIGIN: string; DB: D1Database; MODEL_OWNER_UID?: string; AUTOMATION_OWNER_UID?: string };
 type Row = {
   uid: string;
   profile: string;
@@ -125,6 +127,16 @@ export async function runDue(
   await db.batch(writes);
 }
 
+// One durable daily gate shared by both Worker inference and an authenticated
+// Vercel free-provider gateway. An owner cannot bypass it by switching hosts.
+export async function claimModelQuota(db: D1Database, uid: string) {
+  const day = new Date().toISOString().slice(0, 10);
+  const row = await db.prepare(
+    "INSERT INTO model_quota(uid,day,count) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<30 RETURNING count"
+  ).bind(uid,day).first();
+  return !!row;
+}
+
 export async function route(req: Request, env: Env, verify = identify) {
   if (!env.APP_ORIGIN || req.headers.get("Origin") !== env.APP_ORIGIN)
     return new Response("Forbidden", { status: 403 });
@@ -147,18 +159,24 @@ export async function route(req: Request, env: Env, verify = identify) {
   }
   const path = new URL(req.url).pathname;
   try {
+    if (path.startsWith("/automation/"))
+      return await automationRoute(req, env.DB, uid, env.AUTOMATION_OWNER_UID, json);
     if (path.startsWith("/model/")) {
       // The owner's provider keys are never exposed to other Firebase users.
       if (!env.MODEL_OWNER_UID || uid !== env.MODEL_OWNER_UID) return json({error:"Model access is not enabled for this account."},403);
       if (path === "/model/providers" && req.method === "GET") return json(configuredProviders(env));
+      if (path === "/model/budget" && req.method === "GET") return json(await openAIBudgetStatus(env, d1PaidBudget(env.DB,uid)));
+      if (path === "/model/quota" && req.method === "POST") {
+        try {
+          if (!req.headers.get("Content-Type")?.startsWith("application/json")) throw Error();
+          const input = await readBounded(req, 128);
+          if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) throw Error();
+        } catch { return json({error:"Invalid quota request."},400); }
+        const claimed = await claimModelQuota(env.DB, uid);
+        return json({ claimed }, claimed ? 200 : 429);
+      }
       if (path === "/model/chat" && req.method === "POST") {
-        const response = await modelChat(req, env, async () => {
-          const day = new Date().toISOString().slice(0,10);
-          const row = await env.DB.prepare(
-            "INSERT INTO model_quota(uid,day,count) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<30 RETURNING count"
-          ).bind(uid,day).first();
-          return !!row;
-        });
+        const response = await modelChat(req, env, () => claimModelQuota(env.DB, uid), fetch, d1PaidBudget(env.DB,uid));
         return new Response(response.body,{status:response.status,headers:{...headers,"Content-Type":response.headers.get("Content-Type") || "application/json"}});
       }
       return json({error:"Unknown model route."},404);
@@ -208,5 +226,13 @@ export async function route(req: Request, env: Env, verify = identify) {
 
 export default {
   fetch: (request, env) => route(request, env),
-  scheduled: async (event, env) => runDue(env.DB, event.scheduledTime),
+  scheduled: async (event, env) => {
+    // Independent bounded jobs: one failed subsystem must not suppress the other.
+    const results = await Promise.allSettled([
+      runDue(env.DB, event.scheduledTime),
+      runAutomationDue(env.DB, Date.now(), env.AUTOMATION_OWNER_UID),
+    ]);
+    if (results.some(result => result.status === "rejected"))
+      throw Error("One or more scheduled checks failed.");
+  },
 } satisfies ExportedHandler<Env>;

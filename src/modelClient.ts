@@ -1,28 +1,31 @@
+import { VERCEL_PROXY, serviceOrigin, serviceUrl } from "./serviceEndpoint";
 import { readModelStream } from "./modelStream";
 import type { ChatMessage } from "./modelHistory";
 export { modelHistory } from "./modelHistory";
 import type { Backend } from "./firebase";
 import { ProviderRequestError } from "./providerFallback";
-export type ProviderOption = { id: string; name: string; model: string };
+export type ProviderOption = { id: string; name: string; model: string; paid?: boolean };
+export type PaidBudgetStatus = {month:string;limitMicro:number;reportedMicro:number;reservedMicro:number;inputTokens:number;outputTokens:number;requests:number;settled:number};
 function endpoint() {
   const value = import.meta.env.VITE_MODEL_WORKER_URL?.trim();
+  if (import.meta.env.VITE_VERCEL_PROXY === "true") return VERCEL_PROXY;
   if (value) {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.origin !== value.replace(/\/$/, "")) throw Error("Invalid model service origin.");
-    return url.origin + "/model";
+    const origin = serviceOrigin(value);
+    if (!origin) throw Error("Invalid model service origin.");
+    return origin;
   }
-  return import.meta.env.DEV ? "/__alpha/model" : "";
+  return import.meta.env.DEV ? "/__alpha" : "";
 }
 async function request(path: string, backend: Backend | null, init: RequestInit = {}) {
   const base = endpoint();
   if (!base) throw Error("No model gateway configured.");
   const headers = new Headers(init.headers);
-  if (base.startsWith("https:")) {
+  if (base.startsWith("https:") || base === VERCEL_PROXY) {
     const user = backend?.auth.currentUser;
     if (!user) throw Error("Sign in to use the model gateway.");
     headers.set("Authorization", "Bearer " + await user.getIdToken());
   }
-  const res = await fetch(base + path, { ...init, headers, redirect: "error", cache: "no-store", credentials: "omit" });
+  const res = await fetch(serviceUrl(base, "/model" + path), { ...init, headers, redirect: "error", cache: "no-store", credentials: "omit" });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new ProviderRequestError(typeof body.error === "string" ? body.error : "Model service unavailable.", body.retryable === true);
@@ -35,8 +38,17 @@ export async function getProviders(backend: Backend | null): Promise<ProviderOpt
   if (!Array.isArray(data)) throw Error("Invalid provider list.");
   return data.filter(x => x && typeof x.id === "string" && typeof x.name === "string" && typeof x.model === "string");
 }
-export async function askProvider(backend: Backend | null, provider: string, messages: ChatMessage[], onText: (text:string)=>void, signal: AbortSignal) {
-  const res = await request("/chat", backend, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({provider,messages}), signal });
+export async function getPaidBudget(backend: Backend | null): Promise<PaidBudgetStatus | null> {
+  const res = await request("/budget",backend,{signal:AbortSignal.timeout(10000)});
+  const data = await res.json();
+  if (data === null) return null;
+  if (!data || typeof data !== "object" || !/^\d{4}-\d{2}$/.test(data.month) ||
+    !["limitMicro","reportedMicro","reservedMicro","inputTokens","outputTokens","requests","settled"].every(key=>Number.isSafeInteger(data[key]) && data[key]>=0)) throw Error("Invalid paid budget response.");
+  return data;
+}
+export async function askProvider(backend: Backend | null, provider: string, messages: ChatMessage[], onText: (text:string)=>void, signal: AbortSignal, paidOptIn = false) {
+  if (provider === "openai" && !paidOptIn) throw Error("Select and approve paid OpenAI manually.");
+  const res = await request("/chat", backend, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({provider,messages,...(provider === "openai" ? {paidOptIn:true} : {})}), signal });
   if (!res.body) throw Error("No response stream.");
   return readModelStream(res.body, onText, signal);
 }

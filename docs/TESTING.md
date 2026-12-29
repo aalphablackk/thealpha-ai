@@ -84,3 +84,7 @@ Keep production credentials out of the test suite. Record the tested SHA again i
 ### Automatic call interruption + fixed-shell review
 
 62 tests pass, both TypeScript checks and production build pass. Compiled UI mock checks start-call preflight capture release, readiness *before* speech, automatic quieter mocked voice interruption without clicking, compact core/call surface placement and composer preservation, continued typed/private-call/sharing/hang-up and modal behavior. CSS regression checks viewport boundary, flex scroll and fixed-in-flow controls. Explicit-only share parser rejects ordinary and discussion questions. This evidence is simulated audio, not a substitute for the owner's microphone/headphone/echo and mobile visual retest.
+
+## Phase 3 initial review
+
+103 automated tests, both TS checks, production build, Auth/Firestore emulator and compiled JSDOM simulation pass. Memory owner rules, actual public GitHub/Wikipedia lookups and public-context payload exclusion are documented in [Phase 3 review](PHASE-3-MEMORY-RESEARCH.md). This is not a credentialed live model, actual physical microphone, or production Firebase deployment test.

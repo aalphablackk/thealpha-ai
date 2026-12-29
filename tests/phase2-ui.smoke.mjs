@@ -10,6 +10,9 @@ const dom = new JSDOM(html, {
   pretendToBeVisual: true,
 });
 const w = dom.window;
+const researchRequests = [];
+const companionActions=[]; let companionState={state:"closed"};
+let researchFailure = false;
 const requests = [],
   recognitions = [],
   spoken = [];
@@ -47,13 +50,18 @@ async function until(f, label, timeout = 3500) {
 function button(label) {
   return [...w.document.querySelectorAll("button")].find(
     (b) =>
-      b.textContent.trim() === label || b.getAttribute("aria-label") === label,
+      !b.closest("[hidden]") && (b.textContent.trim() === label || b.getAttribute("aria-label") === label),
   );
 }
 function click(label) {
   let el = button(label);
   assert.ok(el, label);
   el.click();
+}
+async function selectSettingsTab(label) {
+  const tab = await until(()=>button(label), label+" tab available");
+  tab.click();
+  await until(()=>tab.getAttribute("aria-selected")==="true",label+" tab selected");
 }
 w.confirm =
   w.alert =
@@ -177,6 +185,15 @@ w.AudioContext = class {
 let stall = false, responseMode = 'default';
 w.fetch = async (url, init = {}) => {
   url = String(url);
+  if (url.startsWith("http://127.0.0.1:43131/")) {
+    const action=url.split("/").at(-1);companionActions.push(action);
+    assert.equal(init.headers.Authorization,"Bearer "+"A".repeat(43));
+    if(action==="open"){assert.equal(JSON.parse(init.body).url,"https://github.com/");companionState={state:"open",url:"https://github.com/",title:"Verified Github sample",checkedAt:1000};}
+    else if(action==="preview")return Response.json({...companionState,jpeg:"YWJj"});
+    else if(action==="takeover")companionState={state:"manual"};
+    else if(action==="close")companionState={state:"closed"};
+    return Response.json(companionState);
+  }
   if (url.includes("/__/firebase/init.json"))
     throw Error("Firebase unavailable in test");
   if (url === "/__alpha/model/providers")
@@ -186,6 +203,64 @@ w.fetch = async (url, init = {}) => {
       { id: "cloudflare", name: "Cloudflare Workers AI", model: "@cf/openai/gpt-oss-20b" },
       { id: "openrouter", name: "OpenRouter (free)", model: "openrouter/free" },
     ]);
+  if (url.startsWith("https://en.wikipedia.org/w/api.php?")) {
+    researchRequests.push(url);
+    assert.equal(new URL(url).searchParams.get("srsearch"),"Machine learning");
+    return Response.json({query:{search:[{pageid:233488,title:"Machine learning",snippet:"Machine learning uses data."}]}});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/readme") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    const excerpt = "# Project sample\nLocal API setup. https://evil.example and www.bad.example https&#58;//encoded.example";
+    return Response.json({type:"file",name:"README.md",encoding:"base64",size:Buffer.byteLength(excerpt),content:Buffer.from(excerpt).toString("base64")});
+  }
+  if (url.startsWith("https://api.crossref.org/works?")) {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    assert.equal(new URL(url).searchParams.get("query.bibliographic"),"edge computing");
+    return Response.json({status:"ok",message:{items:[{DOI:"10.1234/sample",title:["Edge research"],published:{"date-parts":[[2025]]},"container-title":["Journal X"]}]}});
+  }
+  if (url === "https://api.github.com/users/octocat") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    return Response.json({login:"octocat",name:"Profile Fixture",public_repos:1,bio:"Public portfolio"});
+  }
+  if (url === "https://api.github.com/users/octocat/repos?type=owner&sort=updated&direction=desc&per_page=6") {
+    researchRequests.push(url);
+    return Response.json([{private:false,name:"Hello-World",full_name:"octocat/Hello-World",owner:{login:"octocat"},description:"Example repo",language:"JavaScript",stargazers_count:2}]);
+  }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/branches?per_page=12") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    return Response.json([{name:"master",commit:{sha:"a".repeat(40)}},{name:"feature/cart",commit:{sha:"d".repeat(40)}}]);
+  }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/branches/feature%2Fcart") {
+    researchRequests.push(url);
+    return Response.json({name:"feature/cart",commit:{sha:"d".repeat(40),commit:{tree:{sha:"e".repeat(40)}}}});
+  }
+  if(url === "https://api.github.com/repos/octocat/Hello-World/git/trees/"+"e".repeat(40)+"?recursive=1") {
+    researchRequests.push(url);
+    return Response.json({sha:"e".repeat(40),truncated:false,tree:[]});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/branches/master") {
+    researchRequests.push(url);
+    return Response.json({commit:{sha:"a".repeat(40),commit:{tree:{sha:"b".repeat(40)}}}});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/git/trees/"+ "b".repeat(40)+"?recursive=1") {
+    researchRequests.push(url);
+    return Response.json({sha:"b".repeat(40),truncated:false,tree:[{path:"README.md",type:"blob",sha:"c".repeat(40),size:10}]});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World/contents/README.md?ref="+ "a".repeat(40)) {
+    researchRequests.push(url);
+    const text="# Example\n";
+    return Response.json({type:"file",path:"README.md",sha:"c".repeat(40),size:Buffer.byteLength(text),encoding:"base64",content:Buffer.from(text).toString("base64")});
+  }
+  if (url === "https://api.github.com/repos/octocat/Hello-World") {
+    researchRequests.push(url);
+    assert.equal(init.credentials,"omit");
+    if (researchFailure) return new Response("",{status:403});
+    return Response.json({private:false,full_name:"octocat/Hello-World",default_branch:"master",open_issues_count:4,stargazers_count:2,language:"JavaScript",description:"A public sample"});
+  }
   if (url === "/__alpha/model/chat") {
     const body = JSON.parse(init.body);
     requests.push(body);
@@ -242,12 +317,23 @@ assert.ok(w.document.querySelector(".ask"));
 click("Back to chat");
 await until(() => !w.document.querySelector(".activity-panel"), "activity closed");
 click("AI model settings");
+const settingsNav = await until(()=>w.document.querySelector(".settings-nav"),"settings category navigation");
+const tabs = [...settingsNav.querySelectorAll('[role="tab"]')];
+assert.equal(tabs.length,6);
+assert.equal(w.document.querySelectorAll('.settings-panel:not([hidden])').length,1);
+assert.equal(tabs[0].getAttribute("aria-selected"),"true");
+tabs[0].focus();
+tabs[0].dispatchEvent(new w.KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
+await until(()=>tabs[1].getAttribute("aria-selected")==="true","keyboard category selection");
+assert.equal(w.document.activeElement,tabs[1]);
+await selectSettingsTab("AI & models");
 const select = await until(
   () =>
     w.document.querySelector('[aria-label="Cloud provider"]')?.options.length >
       1 && w.document.querySelector('[aria-label="Cloud provider"]'),
   "providers",
 );
+await selectSettingsTab("Voice & audio");
 const voice = await until(
   () =>
     w.document.querySelector('[aria-label="Speaking voice"]')?.options
@@ -281,6 +367,7 @@ function chooseGroq() {
   select.value = "groq";
   select.dispatchEvent(new w.Event("change", { bubbles: true }));
 }
+await selectSettingsTab("AI & models");
 chooseGroq();
 await until(() => confirmation(), "provider confirmation");
 assert.equal(w.document.activeElement, confirmButton("Cancel"));
@@ -349,15 +436,131 @@ assert.equal(requests.length, 1);
 assert.equal(requests[0].provider, "groq");
 await until(() => input().value === "", "draft clears");
 const countNow = () => JSON.parse(w.localStorage.getItem("alpha.demo.chat.v1") || "[]").length;
+const beforeSchedule=countNow(), beforeScheduleProvider=requests.length;
+type("Remind me in 30 minutes to review my notes");
+await until(()=>!button("Send").disabled,"schedule command ready");
+click("Send");
+await until(()=>w.document.body.textContent.includes("No remote schedule was created"),"local demo automation guard");
+assert.equal(requests.length,beforeScheduleProvider);
+assert.equal(countNow(),beforeSchedule);
+assert.equal(confirmation(),null);
+await until(()=>!button("Send") || input().value==="","automation command cleared");
 const beforeHelp=countNow(), beforeHelpProvider=requests.length;
 type("What can you do?");
 await until(()=>!button("Send").disabled,"help ready");
 click("Send");
 await until(()=>countNow()===beforeHelp+1 && input().value==="", "structured help answer");
 const helpPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
-assert.deepEqual([...helpPanel.querySelectorAll("h2")].map(h=>h.textContent),["Learn & create","Stay organized","Career & study","Voice and chat","Still in development"]);
+assert.deepEqual([...helpPanel.querySelectorAll("h2")].map(h=>h.textContent),["Learn & create","Stay organized","Memory & research","Career & study","Voice and chat","Browser companion","Still in development"]);
 assert.match(helpPanel.textContent,/Groq/);
 assert.equal(requests.length,beforeHelpProvider);
+// Private memory never becomes a saved chat turn or a public model payload.
+const beforeMemoryCount=countNow(), beforeMemoryRequests=requests.length;
+type("Remember my project name is PRIVATE_MEMORY_SENTINEL");
+click("Send");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Saved to private memory"),"memory save");
+assert.equal(countNow(),beforeMemoryCount);
+assert.equal(requests.length,beforeMemoryRequests);
+assert.equal(w.document.querySelector(".private-result,.memory-panel"),null);
+assert.ok(w.document.querySelector(".session-turn-note"));
+assert.match(w.localStorage.getItem("alpha.demo.memory.v1"),/PRIVATE_MEMORY_SENTINEL/);
+type("What is my project name?");
+click("Send");await until(()=>[...w.document.querySelectorAll(".answers .markdown-reply")].at(-1)?.textContent.includes("PRIVATE_MEMORY_SENTINEL"),"private recall");
+assert.equal(requests.length,beforeMemoryRequests);
+type("private: Explain my project");
+click("Send");await until(()=>w.document.body.textContent.includes("This request stays on your device"),"private model unavailable honestly");
+assert.equal(requests.length,beforeMemoryRequests);
+type("Check GitHub repo octocat/Hello-World");click("Send");
+await until(()=>confirmation(),"read-only approval");
+confirmButton("Allow lookup").click();await until(()=>countNow()===beforeMemoryCount+1&&input().value==="","source-linked actual result fixture");
+assert.equal(researchRequests.length,1);assert.equal(requests.length,beforeMemoryRequests);
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World']"));
+// Failed lookup is a visible conversation reply, not a pretend successful result.
+researchFailure = true;
+type("Check GitHub repo octocat/Hello-World");click("Send");
+await until(()=>[...w.document.querySelectorAll(".answers .markdown-reply")].at(-1)?.textContent.includes("GitHub's public request limit"),"GitHub failure in chat");
+assert.equal(countNow(),beforeMemoryCount+1);
+assert.equal(requests.length,beforeMemoryRequests);
+researchFailure = false;
+click("AI model settings");
+await selectSettingsTab("Connected tools");await until(()=>button("Revoke"),"tool permission shown");
+click("Revoke");await until(()=>!button("Revoke"),"tool permission revoked");
+await selectSettingsTab("Memory");
+const memorySetting = w.document.querySelector(".memory-settings");
+assert.equal(memorySetting.open,false);
+memorySetting.querySelector("summary").click();
+assert.equal(memorySetting.open,true);
+assert.match(w.document.querySelector(".memory-list").textContent,/PRIVATE_MEMORY_SENTINEL/);
+click("Edit");
+const memoryValue=await until(()=>w.document.querySelector('[aria-label="Memory value"]')?.value==="PRIVATE_MEMORY_SENTINEL"&&w.document.querySelector('[aria-label="Memory value"]'),"memory edit form");
+Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype,"value").set.call(memoryValue,"PRIVATE_MEMORY_SENTINEL_EDITED");
+memoryValue.dispatchEvent(new w.Event("input",{bubbles:true}));click("Update memory");
+await until(()=>w.document.querySelector(".memory-list").textContent.includes("PRIVATE_MEMORY_SENTINEL_EDITED"),"memory updated");
+click("Back to chat");
+type("Search Wikipedia for Machine learning");click("Send");
+await until(()=>confirmation(),"independent reference permission");
+confirmButton("Cancel").click();
+await until(()=>!confirmation(),"reference denied");
+assert.equal(researchRequests.length,2);
+await until(()=>!button("Send").disabled,"reference ready after deny");
+click("Send");await until(()=>confirmation(),"reference permission again");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://en.wikipedia.org/?curid=233488']")&&input().value==="","reference result link");
+assert.equal(researchRequests.length,3);assert.equal(requests.length,beforeMemoryRequests);
+assert.match(w.document.querySelector(".answers").textContent,/Machine learning uses data/);
+// New read-only sources get independent consent; results stay in ordinary chat.
+type("Read GitHub README octocat/Hello-World");click("Send");
+await until(()=>confirmation(),"independent README approval");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://github.com/octocat/Hello-World#readme']")&&input().value==="","README source");
+assert.match(w.document.querySelector(".answers").textContent,/Local API setup/);
+assert.ok(![...w.document.querySelectorAll(".answers a")].some(a=>/evil\.example|bad\.example|encoded\.example/.test(a.href)));
+assert.equal(researchRequests.length,4);
+type("Find research papers on edge computing");click("Send");
+await until(()=>confirmation(),"independent paper approval");
+confirmButton("Cancel").click();
+await until(()=>!confirmation()&&!button("Send").disabled,"paper lookup denied");
+assert.equal(researchRequests.length,4);
+click("Send");
+await until(()=>confirmation(),"paper approval repeated");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector("a[href='https://doi.org/10.1234/sample']")&&input().value==="","DOI result");
+assert.match(w.document.querySelector(".answers").textContent,/Edge research/);
+assert.equal(researchRequests.length,5);
+assert.equal(requests.length,beforeMemoryRequests);
+// Pair only in Settings, keep the token out of chat and provider traffic.
+click("AI model settings");
+await selectSettingsTab("Connected tools");
+const companionSection=await until(()=>[...w.document.querySelectorAll("details")].find(d=>d.textContent.includes("Browser companion")),"companion settings visible");
+companionSection.querySelector("summary").click();
+const code=w.document.querySelector('[aria-label="Companion pairing code"]');
+Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,"value").set.call(code,"A".repeat(43));
+code.dispatchEvent(new w.Event("input",{bubbles:true}));
+click("Pair companion");await until(()=>companionSection.textContent.includes("paired")&&button("Disconnect"),"companion paired");
+click("Back to chat");
+type("Open website https://github.com/");click("Send");await until(()=>confirmation(),"browser request approval");
+confirmButton("Cancel").click();await until(()=>!confirmation()&&w.document.querySelector(".answers").textContent.includes("Website not opened"),"browser denied");
+assert.deepEqual(companionActions,["status"]);
+type("Open website https://github.com/");click("Send");await until(()=>confirmation(),"browser approval repeated");
+confirmButton("Open website").click();await until(()=>w.document.querySelector(".answers").textContent.includes("Opened the approved website"),"browser opened");
+assert.deepEqual(companionActions,["status","open"]);
+assert.equal(requests.length,beforeMemoryRequests);
+click("AI model settings");
+await selectSettingsTab("Connected tools");
+const companionSectionAgain=await until(()=>[...w.document.querySelectorAll("details")].find(d=>d.textContent.includes("Browser companion")),"companion settings again");
+if(!companionSectionAgain.open)companionSectionAgain.querySelector("summary").click();
+assert.match(companionSectionAgain.textContent,/Verified Github sample/);
+click("Show private preview");await until(()=>confirmation(),"preview approval");confirmButton("Show screenshot").click();
+await until(()=>w.document.querySelector(".companion-preview"),"private screenshot visible");
+click("Take control manually");await until(()=>confirmation(),"takeover approval");confirmButton("Take control").click();
+await until(()=>companionSectionAgain.textContent.includes("You control the separate browser window"),"manual takeover status");
+assert.equal(w.document.querySelector(".companion-preview"),null);
+assert.equal(button("Open in companion").disabled,true);
+click("Disconnect");await until(()=>button("Pair companion"),"companion disconnected");
+assert.deepEqual(companionActions,["status","open","preview","takeover","close"]);
+assert.equal(requests.length,beforeMemoryRequests);
+assert.ok(!JSON.stringify(requests).includes("A".repeat(43)));
+click("Back to chat");
 const beforeMarkdown=countNow();
 responseMode="markdown";
 type("Explain ML roadmap");
@@ -367,6 +570,7 @@ await until(()=>confirmation(),"Gemini detailed first-use consent");
 confirmButton("Connect provider").click();
 await until(() => countNow()===beforeMarkdown+1 && input().value==="", "Markdown answer saved");
 assert.equal(requests.at(-1).provider,"gemini");
+assert.ok(!JSON.stringify(requests.at(-1)).includes("PRIVATE_MEMORY_SENTINEL"));
 const markdownPanel=[...w.document.querySelectorAll(".markdown-reply")].at(-1);
 assert.equal(markdownPanel.querySelector("h2").textContent,"Roadmap");
 assert.equal(markdownPanel.querySelector("table th").textContent,"Goal");
@@ -444,6 +648,16 @@ const beforeFallback=requests.length;
 click("Send");
 await until(()=>countNow()===beforeMarkdown+4 && input().value==="", "fallback answered");
 assert.deepEqual(requests.slice(beforeFallback).map(r=>r.provider),["groq","gemini","cloudflare","openrouter"]);
+assert.ok(requests.every(r=>!JSON.stringify(r).includes("PRIVATE_MEMORY_SENTINEL")));
+click("AI model settings");
+await selectSettingsTab("Memory");
+const memoryAccordion=w.document.querySelector(".memory-settings");
+if(!memoryAccordion.open)memoryAccordion.querySelector("summary").click();
+await until(()=>w.document.querySelector(".memory-list"),"saved memory remains after cloud fallbacks");
+click("Delete");await until(()=>confirmation(),"memory deletion confirmation");
+confirmButton("Delete memory").click();await until(()=>!w.document.querySelector(".memory-list"),"memory deleted");
+assert.equal(JSON.parse(w.localStorage.getItem("alpha.demo.memory.v1")).length,0);
+click("Back to chat");
 assert.match(w.document.querySelector(".assistant .hint").textContent,/Reply from OpenRouter/);
 responseMode="large-batch";
 type("Give me a test answer");
@@ -552,7 +766,7 @@ await until(() => recognitions.length === 3, "resume");
 recognitions[2].hear("hello how are you");
 await until(() => spoken.length === 2, "second speech", 5000);
 assert.equal(historyCount(), initialHistory);
-assert.ok(requests.at(-1).messages.some((m) => m.content === "show tasks"));
+assert.ok(!requests.at(-1).messages.some((m) => m.content === "show tasks"),"previous private spoken turn must not leak");
 await until(
   () =>
     bargeStarts > bargeStops &&
@@ -684,7 +898,7 @@ assert.ok(recognitions.at(-1).inputTrack);
 rms=0.015;
 recognitions.at(-1).hear("Explain this briefly");
 await until(()=>spoken.length===beforeFilteredSpoken+2,"follow-up after barge-in",5000);
-assert.ok(requests.at(-1).messages.some(m=>m.content==="show tasks"),"private call context remains available");
+assert.ok(!requests.at(-1).messages.some(m=>m.content==="show tasks"),"private call history is not sent to a public cloud provider");
 click("End call");
 await until(()=>button("Start voice call"),"filtered call ended");
 await wait(300);
@@ -701,6 +915,7 @@ assert.equal(bargeStarts,bargeStops);
 // preserve the completed turns and restore keyboard focus to the trigger.
 const initial = w.localStorage.getItem(chatKey);
 click("AI model settings");
+await selectSettingsTab("Chat history");
 await until(() => button("Clear conversation"), "clear control in settings");
 assert.ok(initial && JSON.parse(initial).length === initialHistory + 3);
 click("Clear conversation");
@@ -763,7 +978,54 @@ await until(
   () => w.localStorage.getItem("career.demo") === null,
   "career profile removed",
 );
+// Reproduce the owner's exact two-step public profile lookup after returning to chat.
+click("Chat");
+await until(()=>input(),"chat composer returned");
+const profileRequests=researchRequests.length, modelRequests=requests.length;
+type("can you check my github?");click("Send");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Send me your public GitHub profile"),"natural profile clarification");
+assert.equal(requests.length,modelRequests);
+assert.equal(researchRequests.length,profileRequests);
+type("https://github.com/octocat");click("Send");
+await until(()=>confirmation(),"profile approval");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Profile Fixture"),"profile result");
+assert.equal(researchRequests.length,profileRequests+2);
+assert.equal(requests.length,modelRequests);
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat']"));
+// After a verified profile, resolve the named repository instead of interpreting it as a product.
+type("check the Hello World and tell me what you think");click("Send");
+await until(()=>confirmation(),"audit permission");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Public repository review: octocat/Hello-World"),"contextual named audit");
+assert.equal(requests.length,modelRequests);
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World/tree/"+ "a".repeat(40)+"']"));
+const beforeAudit=researchRequests.length;
+type("check that whole repo");click("Send");
+await until(()=>researchRequests.length>=beforeAudit+4,"last repository follow-up");
+await until(()=>input().value==="","follow-up rendered");
+assert.equal(requests.length,modelRequests);
+
+type("show branches");click("Send");
+await until(()=>confirmation(),"branch lookup permission");
+confirmButton("Allow lookup").click();
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("Public branches: octocat/Hello-World"),"branch list rendered");
+assert.ok(w.document.querySelector("a[href='https://github.com/octocat/Hello-World/tree/"+"d".repeat(40)+"']"));
+await until(()=>input().value==="","branch list complete");
+type("review branch feature/cart");click("Send");
+await until(()=>w.document.querySelector(".answers")?.textContent.includes("d".repeat(40)+" · feature/cart"),"branch review pinned to selected commit");
+await until(()=>input().value==="","branch review complete");
+assert.equal(requests.length,modelRequests);
+const branchBefore=researchRequests.length;
+type("check that whole repo");click("Send");
+await until(()=>researchRequests.length>=branchBefore+3,"selected branch follow-up");
+await until(()=>input().value==="","branch follow-up complete");
+assert.ok(researchRequests.slice(branchBefore).some(url=>url.endsWith("/branches/feature%2Fcart")));
+assert.equal(requests.length,modelRequests);
+assert.ok(w.document.querySelector(".conversation form.ask"));
+assert.equal(w.document.querySelector(".conversation .orb"),null);
+assert.equal(w.document.querySelector(".conversation .quick"),null);
 console.log(
-  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
+  "PASS demo entry, provider/modal cancel + confirm, keyboard focus, streamed completion/cancellation, Markdown safety, large SSE batch, smart routing, incomplete retry, cancelled continuation, cross-provider consent, exact overlap merge, consented ordered provider fallback, jump-to-latest and reader scroll preservation, automatic followups, mute/resume, speech-energy interruption, filtered-track/steady-fan barge-in and cleanup, no-speech diagnosis, private spoken context exclusion, ordinary session-only memory chat, Settings-only management, no cloud leak, visible research success/failure, README excerpts and sourced DOI metadata, independent tool consent/denial, explicit answer sharing, typed live call, spoken hang-up, preferred voice, local-only wake, chat clear, record deletion and career removal confirmations; mocked providers and microphone/audio.",
 );
 w.close();

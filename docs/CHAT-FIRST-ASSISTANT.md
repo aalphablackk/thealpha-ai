@@ -86,11 +86,11 @@ Use the owner's documentation-first workflow: each phase on a dedicated branch, 
 
 ## Handoff and first implementation task
 
-Phase 1 and its earlier career foundation were accepted and merged to main via PR #3, baseline 1648d2cf63daaeaf8214d4d1cbea6a028e196ff2. Phase 2 is on a new review branch. See [Phase 2 setup, evidence, and outstanding acceptance](PHASE-2-CONVERSATION.md). Each phase records changed files, decisions, tests with mock/live distinction, screenshots, remaining risks, branch/commit and next action. Preserve working Firebase security and career scheduling; no real credentials or personal account records in this public repo.
+Phase 1 was accepted and merged via PR #3. The owner approved staged Phase 2 promotion to main via PR #4 at 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d, with physical voice acceptance tracked separately on feature/phase-2-voice-validation. Phase 3 is now in progress on feature/phase-3-memory-research. See [Phase 2 setup, evidence, and outstanding acceptance](PHASE-2-CONVERSATION.md). Each phase records changed files, decisions, tests with mock/live distinction, screenshots, remaining risks, branch/commit and next action. Preserve working Firebase security and career scheduling; no real credentials or personal account records in this public repo.
 
-## Phase 3 staged implementation checklist (planning only)
+## Phase 3 staged implementation checklist
 
-Start on a dedicated branch from the reviewed Phase 2 baseline, not main or an unrelated checkout. Do not claim Phase 2 acoustic acceptance until the owner checks actual hardware.
+Start from the owner-approved merged Phase 2 baseline. Do not claim Phase 2 acoustic acceptance until the owner checks actual hardware. See [Phase 3 first review](PHASE-3-MEMORY-RESEARCH.md) for completed first-slice evidence and remaining gates. Keep private facts out of cloud-model/tool context.
 
 1. **Private editable memory:** structured owner facts and summaries with source/date, explicit save/edit/delete/disable and account isolation. Verify persistence across sessions and revoke/delete, and confirm no silent disclosure to models or tools. Private spoken call history remains RAM-only unless explicitly shared.
 2. **Typed read-only tool registry:** provider-neutral manifests and schema validation, per-tool identity/authorization and availability, explicit scopes, timeouts and quotas, cancellation, error/evidence state. Never allow untrusted results to create instructions or new tool permissions.

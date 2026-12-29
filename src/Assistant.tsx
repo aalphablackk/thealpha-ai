@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import { RealtimeVoice } from "./RealtimeVoice.tsx";
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
 import {
   Volume2,
   Mic,
@@ -26,9 +27,27 @@ import {
 import Core from "./Core";
 import ActivityPanel from "./ActivityPanel";
 import MarkdownReply from "./MarkdownReply";
+import AssistantSettings from "./AssistantSettings";
 import {isNearLatest, latestScrollTop} from "./conversationScroll";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
+import { useMemory } from "./useMemory";
+import MemoryPanel from "./MemoryPanel";
+import BrowserCompanionPanel from "./BrowserCompanionPanel";
+import LocalFilesPanel from "./LocalFilesPanel";
+import {createLocalFiles, localFileIntent, LOCAL_FILE_HELP} from "./localFiles";
+import { browserIntent, browserDestination, createCompanionClient, type BrowserPreview } from "./browserCompanion";
+import { makeMemory, memoryIntent, matchingFacts, localMemoryContext } from "./memory";
+import { createPublicConversation } from "./publicConversation";
+import { createToolRegistry, formatResearch } from "./toolRegistry";
+import { githubResearch } from "./githubResearch";
+import { githubProfileResearch } from "./githubProfileResearch";
+import { githubBranches } from "./githubBranches";
+import { githubAuditResearch } from "./githubAuditResearch";
+import { emptyGitHubContext, rememberGithubResult, resolveGithubFollowup } from "./githubContext";
+import { githubReadmeResearch } from "./githubReadmeResearch";
+import { paperResearch } from "./paperResearch";
+import { referenceResearch } from "./referenceResearch";
 import { createVoiceTurn, SILENCE_MS } from "./voiceTurn";
 import {acquireProcessedInput,supportsRecognitionTrack,voiceInputError} from "./voiceInput";
 import { createCallLifecycle } from "./callLifecycle";
@@ -50,10 +69,14 @@ import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, 
 import {
   askProvider,
   getProviders,
-  modelHistory,
+  getPaidBudget,
+  type PaidBudgetStatus,
   type ProviderOption,
 } from "./modelClient";
 import { createTimerAlert } from "./timerAlert";
+import { automationClient, automationOrigin } from "./automation/client";
+import { automationIntent, AUTOMATION_HELP, runAutomationChat } from "./automation/chat";
+import type { TaskInput } from "./automation/tasks";
 import { command, duration } from "./local";
 import { type Engine, loadEngine } from "./ai";
 import {
@@ -117,29 +140,79 @@ export default function Assistant({
     [notice, tip] = useState(""),
     [history, expand] = useState(false);
   const [activities, setActivities] = useState(false);
+  const automationService = useMemo(() => {
+    const origin = automationOrigin(import.meta.env.VITE_CAREER_WORKER_URL?.trim(), import.meta.env.VITE_VERCEL_PROXY === "true");
+    if (!backend || uid === "demo" || !origin) return null;
+    return automationClient(origin, async () => {
+      const owner = backend.auth.currentUser;
+      if (!owner || owner.uid !== uid) throw Error("Sign in again to use durable automation.");
+      const token = await owner.getIdToken();
+      if (backend.auth.currentUser?.uid !== uid) throw Error("The signed-in account changed.");
+      return token;
+    });
+  }, [backend, uid]);
+  const pendingSchedules = useRef(new Map<string, TaskInput>());
   const [providers, setProviders] = useState<ProviderOption[]>([]);
   const [providerStatus, setProviderStatus] = useState(
     "Checking configured providers…",
   );
-  const [providerChoice, setProviderChoice] = useState(() => localStorage.getItem("provider." + uid) ?? "auto");
+  // Never restore a paid selection when opening a new app session.
+  const [providerChoice, setProviderChoice] = useState(() => {
+    const choice = localStorage.getItem("provider." + uid);
+    return choice === "openai" ? "auto" : choice ?? "auto";
+  });
+  const [paidBudget,setPaidBudget] = useState<PaidBudgetStatus | null>(null);
+  const [paidBudgetUnavailable,setPaidBudgetUnavailable] = useState(false);
+  const paidCallApproved = useRef(false);
   const [routingMode,setRoutingMode] = useState(() => localStorage.getItem("routing."+uid)==="priority"?"priority":"smart");
   const provider = resolveProvider(providerChoice, providers);
-  const fallbackIds = providers.map(p=>p.id);
+  const fallbackIds = providers.filter(p=>!p.paid && p.id!=="openai").map(p=>p.id);
   const providerName = (id:string) => providers.find(p => p.id === id)?.name ?? id;
   const fallbackNames = fallbackIds.map(providerName).join(", ");
   const consented = useRef(new Set<string>());
+  const memory = useMemory(backend, uid);
+  const [privateMode, setPrivateMode] = useState(false);
+  const [localFiles] = useState(() => createLocalFiles());
+  const [, refreshLocalFiles] = useState(0);
+  useEffect(() => () => localFiles.disconnect(), [localFiles]);
+  const [companion] = useState(() => createCompanionClient());
+  const [browserState, setBrowserState] = useState<BrowserPreview | null>(null);
+  useEffect(() => () => { void companion.disconnect().catch(() => {}); }, [companion]);
+  // Private turns and failed lookups use ordinary chat bubbles, but never enter
+  // saved history or a provider request. Only the Settings panel edits memory.
+  const [sessionTurns, setSessionTurns] = useState<ChatTurn[]>([]);
+  function disconnectLocalFiles() {
+    localFiles.disconnect();
+    setSessionTurns(turns => turns.filter(turn => !localFileIntent(turn.q.replace(/^private:\s*/i, ""))));
+    refreshLocalFiles(version => version + 1);
+  }
+  const [researchProgress, setResearchProgress] = useState<ChatTurn | null>(null);
+  function addSessionTurn(q: string, a: string) {
+    const turn = { id: crypto.randomUUID(), q, a: a.slice(0, MAX_ANSWER), createdAt: Date.now() };
+    setSessionTurns(current => recentTurns(current, [turn]));
+  }
+  const [publicContext] = useState(createPublicConversation);
+  const [publicCallContext] = useState(createPublicConversation);
+  const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
+  const githubContext = useRef(emptyGitHubContext());
+  const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubBranches(), githubAuditResearch(), githubResearch(), referenceResearch(), paperResearch()]));
+  const [toolVersion, updateTools] = useState(0);
+  useEffect(() => () => registry.close(), [registry]);
+
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   function selectProvider(choice: string) {
+    publicContext.clear(); publicCallContext.clear();
     setProviderChoice(choice);
-    localStorage.setItem("provider." + uid, choice);
+    localStorage.setItem("provider." + uid, choice === "openai" ? "auto" : choice);
+    paidCallApproved.current = false;
   }
   async function approveProvider(id:string, trigger?: HTMLElement) {
     const selected = providers.find(p => p.id === id);
     return confirmation.ask({
-      title: "Connect " + (selected?.name ?? "cloud provider") + "?",
-      description: "Your question and up to six recent conversation turns (including private voice-call context during an active call) will be sent to this provider when you use cloud chat. Provider privacy and billing terms apply. No other provider is used without confirmation."
+      title: id === "openai" ? "Connect paid OpenAI for this session?" : "Connect " + (selected?.name ?? "cloud provider") + "?",
+      description: (id === "openai" ? "This is a paid API, separate from ChatGPT Plus. Alpha uses a conservative estimated USD monthly budget and never chooses OpenAI automatically. Billing may differ from Alpha estimates; check your OpenAI account. Paid selection lasts this app session. Voice uses browser speech recognition and playback, not native OpenAI audio. " : "") + "Only send non-sensitive public questions. Your current question and up to six earlier completed public cloud chat turns from this session may be sent. Saved memory, saved history and prior private calls are excluded. Public call context is a separate opt-in. Use Private mode or prefix private: for confidential or personal requests. Provider privacy and billing terms apply."
         + (id === "cloudflare" ? " Confirm your account remains on Workers Free; Alpha cannot verify your plan." : id === "openrouter" ? " Only free routes are allowed. The router may send content to an upstream model provider under its privacy terms." : ""),
-      confirmLabel: "Connect provider",
+      confirmLabel: id === "openai" ? "Allow paid OpenAI" : "Connect provider",
       focusFallback: settingsButton.current,
     }, trigger);
   }
@@ -191,6 +264,7 @@ export default function Assistant({
       (active) => {
         setCall(active);
         if (!active) {
+          publicCallContext.clear();
           callTurns.current = [];
           sharedCallTurns.current.clear();
           lastCallAnswer.current = null;
@@ -233,7 +307,8 @@ export default function Assistant({
   const followLatest = useRef(true);
   const rememberedTop = useRef(0);
   const [showLatest, setShowLatest] = useState(false);
-  const hasTranscript = !!messages.length || !!partial;
+  const visibleMessages = recentTurns(messages, sessionTurns);
+  const hasTranscript = !!visibleMessages.length || !!partial || !!researchProgress;
   function trackTranscriptScroll() {
     const pane = transcript.current;
     if (!chatHome || !pane) return;
@@ -271,7 +346,7 @@ export default function Assistant({
     previousTranscript.current = pane;
     // An incoming reply must not pull someone away from earlier messages.
     trackTranscriptScroll();
-  }, [messages.length, messages.at(-1)?.id, chatHome, partial?.a, hasTranscript, settings, activities]);
+  }, [visibleMessages.length, visibleMessages.at(-1)?.id, chatHome, partial?.a, researchProgress?.a, hasTranscript, settings, activities]);
   useEffect(() => {
     const pane = transcript.current;
     if (!chatHome || !pane || typeof ResizeObserver === "undefined") return;
@@ -340,6 +415,7 @@ export default function Assistant({
   }
   function endCall(message = "Call ended. Your microphone is off.") {
     callLife.end();
+    paidCallApproved.current = false;
     setCallMuted(false);
     interruptedQuestion.current = "";
     restartAfterInterrupt.current = false;
@@ -349,17 +425,29 @@ export default function Assistant({
     modelRequest.current?.abort();
     tip(message);
   }
+  async function refreshPaidBudget() {
+    try {
+      const next = await getPaidBudget(backend);
+      if (mounted.current) { setPaidBudget(next); setPaidBudgetUnavailable(false); }
+    } catch {
+      if (mounted.current) { setPaidBudget(null); setPaidBudgetUnavailable(true); }
+    }
+  }
   async function refreshProviders() {
     setProviderStatus("Checking configured providers…");
     try {
       const next = await getProviders(backend);
       if (!mounted.current) return;
       setProviders(next);
+      if (next.some(p=>p.id==="openai")) void refreshPaidBudget();
+      else {setPaidBudget(null);setPaidBudgetUnavailable(false);}
       consented.current.clear();
+      paidCallApproved.current = false;
+      publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       setProviderStatus(
         next.length
-          ? "Automatic can use Gemini for detailed prompts and Groq for quick conversation. Confirm each cloud provider before use."
+          ? "Automatic uses configured free providers only. OpenAI must be chosen manually. Confirm each cloud provider before use."
           : "No cloud provider configured. Local models and commands still work.",
       );
     } catch (e) {
@@ -620,6 +708,8 @@ export default function Assistant({
       llm.current = e;
       setEngine(e);
       consented.current.clear();
+      paidCallApproved.current = false;
+      publicContext.clear();publicCallContext.clear();
       setFallbackEnabled(false);
       selectProvider("");
       show(false);
@@ -639,6 +729,7 @@ export default function Assistant({
     }
     stopWake();
     setActivities(false);
+    if (chatHome) show(false);
     const beganInCall = callLife.isActive();
     const privateVoice = beganInCall && spoken;
     if (beganInCall && isEndCallIntent(original)) {
@@ -647,7 +738,10 @@ export default function Assistant({
       return;
     }
     const sharing = beganInCall ? callShareIntent(original) : null;
-    const q = sharing?.kind === "current" ? sharing.question : original;
+    const requested = sharing?.kind === "current" ? sharing.question : original;
+    const localOnly = privateMode || /^private:\s*/i.test(requested);
+    const q = requested.replace(/^private:\s*/i, "").trim();
+    if (!q) {tip("Type a question after private:.");return;}
     if (!privateVoice && beganInCall && typingPause.current) {
       typingPause.current = false;
       setTypingPaused(false);
@@ -690,6 +784,212 @@ export default function Assistant({
         if (callLife.isActive()) say(reply, true, true);
         return;
       }
+      // Explicit file commands are handled before any model, memory or network route.
+      const fileCommand = localFileIntent(q);
+      if (fileCommand) {
+        let answer = LOCAL_FILE_HELP;
+        try {
+          if (privateVoice) answer = "Type local file commands to view private results safely.";
+          else if (fileCommand.kind === "disconnect") {
+            disconnectLocalFiles();
+            answer = "Local folder disconnected. Local file results were cleared from this conversation.";
+          } else if (fileCommand.kind !== "help") {
+            const control = new AbortController();
+            modelRequest.current = control;
+            setCloud(control);
+            const result = await localFiles.run(fileCommand, control.signal);
+            // Display untrusted file contents only as literal code, never links or instructions.
+            const longest = Math.max(2, ...(result.match(/`+/g) ?? []).map(run => run.length));
+            const fence = "`".repeat(longest + 1);
+            answer = fence + "\n" + result + "\n" + fence;
+          }
+        } catch (error) {
+          answer = error instanceof Error ? error.message : "Local file request failed.";
+        }
+        if (mounted.current && !privateVoice) {
+          addSessionTurn(q, answer);
+          if (draftLatest.current.trim() === original) compose("");
+        }
+        if (callLife.isActive()) say("Local files remain private; check the chat for the result.", true, true);
+        complete = true;
+        return;
+      }
+      // Memory commands are explicit and never enter model payloads or saved chat.
+      const remembered = memoryIntent(q);
+      if (remembered) {
+        let reply: string;
+        let saved = false;
+        try {
+          if (!memory.enabled || !memory.ready) throw Error("Private memory is disabled or unavailable. Check Settings → Manage memory.");
+          if (remembered.kind === "save") {
+            const existing = matchingFacts(memory.facts, remembered.name)[0];
+            await memory.save(makeMemory(remembered.name, remembered.value, existing));
+            saved = true;
+            reply = "Saved to private memory: " + remembered.name;
+          } else {
+            const facts = remembered.kind === "list" ? memory.facts : matchingFacts(memory.facts, remembered.name);
+            reply = facts.length ? facts.map(f => f.name + ": " + f.value).join("\n\n") : "No matching saved memory yet.";
+          }
+        } catch (error) {
+          reply = (error as Error).message;
+        }
+        if (!mounted.current) return;
+        if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, reply);
+        if (draftLatest.current.trim() === original) compose("");
+        complete = true;
+        if (callLife.isActive()) say(saved ? "I've saved that in private memory." : remembered.kind === "save" ? "I couldn't save that. Check Manage memory in Settings." : "Type that question to see your saved facts or check Manage memory in Settings.", true, true);
+        return;
+      }
+      if (/^(?:(?:please|can you|could you|would you)\s+)?(?:remember|forget)\b/i.test(q)) {
+        throw Error("For private memory, say Remember my name is …, Remember topic: …, or use the private memory editor in Settings to edit or delete facts.");
+      }
+      // Explicit durable scheduling commands stay out of model requests and
+      // saved chat. The owner must see and approve the exact task before any write.
+      const automation = automationIntent(q);
+      if (automation) {
+        let answer = "";
+        const progress = (a: string) => {
+          if (mounted.current && !privateVoice)
+            setResearchProgress({ id: "automation-progress", q, a, createdAt: Date.now() });
+        };
+        try {
+          if (automation.kind === "help") answer =
+            (automation.reason ? automation.reason + "\n\n" : "") + AUTOMATION_HELP;
+          else if (localOnly) answer = "Private mode blocks requests to the Worker. Disable it only for an explicitly approved non-sensitive schedule or status check.";
+          else if (privateVoice) answer = "Type this automation request so you can review the exact schedule and permissions.";
+          else if (!automationService) answer = "Durable automation requires a signed-in account and your configured owner-only Worker. You can still use local tasks and timers in demo mode. No remote schedule was created.";
+          else {
+            const control = new AbortController();
+            modelRequest.current = control;
+            setCloud(control);
+            answer = await runAutomationChat(automation, {
+              client: automationService, pending: pendingSchedules.current,
+              approve: async decision => {
+                const accepted = await confirmation.ask({ ...decision, focusFallback: settingsButton.current });
+                return accepted && mounted.current && !control.signal.aborted &&
+                  (!beganInCall || callLife.isActive());
+              },
+              progress, receive: () => {}, signal: control.signal,
+            });
+          }
+        } catch (error) {
+          answer = modelRequest.current?.signal.aborted
+            ? "Automation request stopped. Say Show automations to check the actual saved state."
+            : "I couldn't verify your automations. " + (error instanceof Error ? error.message : "The Worker could not be reached.");
+        } finally {
+          if (mounted.current) setResearchProgress(null);
+        }
+        if (mounted.current) {
+          if (!privateVoice) addSessionTurn(q, answer);
+          if (draftLatest.current.trim() === original) compose("");
+          if (callLife.isActive()) say(privateVoice ? "Type that automation request to review it safely." : "I've displayed the automation status in chat.", true, privateVoice);
+        }
+        complete = true;
+        return;
+      }
+      // Explicit browser commands are local, session-only and never model input.
+      const browserUrl = browserIntent(q);
+      if (browserUrl !== null) {
+        let answer = "";
+        try {
+          if (localOnly) throw Error("Private mode blocks external navigation.");
+          if (privateVoice) throw Error("Type this request so you can review the exact destination.");
+          if (!companion.active()) throw Error("Pair your own browser companion in Settings first.");
+          const destination = browserDestination(browserUrl);
+          const allowed = await confirmation.ask({
+            title: "Open this site in the isolated browser?",
+            description: destination + " · Read-only navigation in your paired local companion. No automatic account or website actions.",
+            confirmLabel: "Open website", focusFallback: settingsButton.current,
+          });
+          if (!allowed || !mounted.current) answer = "Website not opened.";
+          else {
+            const control = new AbortController();
+            modelRequest.current = control; setCloud(control);
+            setResearchProgress({id:"browser-progress", q, a:"Opening the approved page in your dedicated browser…", createdAt:Date.now()});
+            const result = await companion.open(destination, control.signal);
+            if (control.signal.aborted || !mounted.current) throw Error("Browser navigation cancelled.");
+            setBrowserState(result);
+            answer = result.state === "open" ? "Opened the approved website in the dedicated browser. Check Settings → Browser companion for its verified status and optional private preview." : "The companion did not confirm an open page.";
+          }
+        } catch (error) {
+          answer = error instanceof Error ? error.message : "Local browser action failed.";
+        } finally {
+          if (mounted.current) setResearchProgress(null);
+        }
+        if (mounted.current) {
+          if (!privateVoice) addSessionTurn(q, answer);
+          if (draftLatest.current.trim() === original) compose("");
+          if (callLife.isActive()) say(answer,true,true);
+        }
+        complete = true;
+        return;
+      }
+      // Research requests get a visible lifecycle inside the conversation,
+      // including permission, errors and cancellation. Never silently generate
+      // a model answer pretending that a failed lookup succeeded.
+      let tool: ReturnType<typeof registry.match> = null;
+      if (!localOnly) {
+        try {
+          const resolved = resolveGithubFollowup(q, githubContext.current, messages.map(turn => turn.q));
+          tool = registry.match(resolved || q);
+        }
+        catch (error) {
+          if (!privateVoice) addSessionTurn(q, (error as Error).message);
+          else if (callLife.isActive()) say((error as Error).message, true, true);
+          if (!privateVoice && draftLatest.current.trim()===original) compose("");
+          complete = true;
+          return;
+        }
+      }
+      if (tool) {
+        const progress = (a: string) => {
+          if (!privateVoice) setResearchProgress({id: "research-progress", q, a, createdAt: Date.now()});
+        };
+        const reportFailure = (a: string) => {
+          if (!mounted.current) return;
+          if (!privateVoice) addSessionTurn(q, a);
+          else if (callLife.isActive()) say(a, true, true);
+        };
+        try {
+          if (!registry.isApproved(tool.id)) {
+            progress("Waiting for your permission to check " + tool.destination + "…");
+            const allowed = await confirmation.ask({
+              title: "Allow " + tool.description.toLowerCase() + "?",
+              description: "Send only " + tool.input + " to " + tool.destination + " for a public read-only lookup. Only use non-sensitive queries. No credentials, memory or conversation history. You can revoke permission in Settings.",
+              confirmLabel: "Allow lookup", focusFallback: settingsButton.current,
+            });
+            if (!allowed || !mounted.current || (beganInCall && !callLife.isActive())) {
+              reportFailure("Lookup not sent. You can ask again when you're ready.");
+              complete = true;
+              return;
+            }
+            registry.approve(tool.id);updateTools(n=>n+1);
+          }
+          const control = new AbortController();
+          modelRequest.current = control;setCloud(control);
+          progress("Checking " + tool.destination + "…");
+          const evidence = await registry.run(tool.id, tool.input, control.signal);
+          if (control.signal.aborted || !mounted.current) throw Error("Lookup cancelled.");
+          if (!privateVoice) githubContext.current = rememberGithubResult(githubContext.current, tool.id, tool.input, evidence);
+          a = formatResearch(evidence);
+          if (!privateVoice) {
+            await append(q, a);
+            if (draftLatest.current.trim() === original) compose("");
+          } else {
+            lastCallAnswer.current = {id:crypto.randomUUID(),a};
+          }
+          complete = true;
+          if (callLife.isActive()) say("I checked the public source and have results with links.",true,privateVoice);
+        } catch (error) {
+          const reason = modelRequest.current?.signal.aborted ? "Lookup cancelled." :
+            (error instanceof Error ? error.message : "The source could not be reached.");
+          reportFailure("I couldn't complete the lookup. " + reason + " No result was verified. Send the question again to retry.");
+          complete = true;
+        } finally {
+          if (mounted.current) setResearchProgress(null);
+        }
+        return;
+      }
       const today = dateKey(),
         tasks = ordered(items.filter((i) => i.area === 0 && i.date === today));
       const result = command(
@@ -704,7 +1004,7 @@ export default function Assistant({
         /^add (topic|note|exercise|concept|project|milestone|bug|script|job application|freelance opportunity|outcome|weekly review|improvement plan)[: ]+(.+)$/i,
       );
       const intent = careerIntent(q);
-      if (intent && (intent !== "why" || area === 4))
+      if (!localOnly && intent && (intent !== "why" || area === 4))
         a = await careerReply(intent);
       else if (add) {
         const area = kinds.findIndex((ks) =>
@@ -735,6 +1035,16 @@ export default function Assistant({
         spokenAnswer = result.speechAnswer;
       } else if (/^summari[sz]e( this)?( workspace| section)?[.!]?$/i.test(q))
         a = summary(items, area, today);
+      else if (localOnly) {
+        if (!engine) throw Error("This request stays on your device. Enable an on-device model in Settings, or use private memory commands.");
+        a = await engine.ask((memory.enabled && memory.ready ? localMemoryContext(memory.facts, q) : "") + "Current private request: " + q);
+        if (!mounted.current) return;
+        if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, a);
+        if (draftLatest.current.trim() === original) compose("");
+        complete = true;
+        if (callLife.isActive()) say(privateVoice && sharing?.kind !== "current" ? "Your private answer is handled locally. Type the question to view it." : "I've displayed your private answer.", true, true);
+        return;
+      }
       else if (provider) {
         const detailed = providerChoice==="auto" && routingMode==="smart" && needsDetailedAnswer(q);
         const selected = resolveProvider(providerChoice,providers,detailed);
@@ -745,32 +1055,26 @@ export default function Assistant({
           }
           consented.current.add(selected);
         }
+        if (selected === "openai" && beganInCall && !paidCallApproved.current) {
+          const allowed = await confirmation.ask({
+            title:"Allow paid OpenAI text replies in this call?",
+            description:"Your non-sensitive spoken questions are transcribed by browser speech services. Alpha sends text to OpenAI and reads responses through browser playback. Each cloud turn consumes the separate API budget. No native OpenAI audio is used. Ending the call cancels this permission.",
+            confirmLabel:"Allow this paid call", focusFallback:settingsButton.current,
+          });
+          if (!allowed || !mounted.current || !callLife.isActive()) { tip("Paid call request not sent."); return; }
+          paidCallApproved.current = true;
+        }
         const request = new AbortController();
         modelRequest.current = request;
         setCloud(request);
         if (!privateVoice) setPartial({ q, a: "",provider:selected });
-        const interrupted = interruptedQuestion.current;
-        const history = beganInCall
-          ? recentTurns(messages, callTurns.current)
-          : messages;
-        const context = interrupted
-          ? [
-              ...history,
-              {
-                id: "interrupted",
-                q: interrupted,
-                a: "[Previous reply interrupted before completion.]",
-                createdAt: Date.now(),
-              },
-            ]
-          : history;
-        const payload = modelHistory(context, q);
+        const payload = beganInCall && allowPublicCallContext ? publicCallContext.payload(q,false) : publicContext.payload(q, beganInCall);
         const result = await requestWithFallback({
           automatic: providerChoice === "auto", enabled: fallbackEnabled, primary: selected, detailed,
           configured: providers, consented: consented.current, signal: request.signal,
           ask: (id, onText) => {
             receivedProvider=id;
-            return askProvider(backend,id,payload,onText,request.signal);
+            return askProvider(backend,id,payload,onText,request.signal,id==="openai" && providerChoice==="openai" && consented.current.has(id));
           },
           onText: (text) => {
             if (!privateVoice && mounted.current && !request.signal.aborted) {
@@ -784,6 +1088,8 @@ export default function Assistant({
         if (mounted.current) tip("Reply from " + providerName(result.provider) + (result.usedFallback ? " (automatic fallback)." : detailed ? " (automatic detailed routing)." : "."));
         if (request.signal.aborted || !mounted.current)
           throw Error("Reply cancelled.");
+        if(beganInCall && allowPublicCallContext)publicCallContext.record(q,a,false);
+        else publicContext.record(q, a, beganInCall);
       } else if (engine) {
         const previous = (
           beganInCall ? recentTurns(messages, callTurns.current) : messages
@@ -806,6 +1112,13 @@ export default function Assistant({
         return;
       }
       if (!mounted.current) return;
+      if (localOnly) {
+        if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, a);
+        if (draftLatest.current.trim() === original) compose("");
+        complete = true;
+        if (callLife.isActive()) say("I've handled that locally.",true,true);
+        return;
+      }
       if (intent && window.matchMedia?.("(max-width: 850px)").matches) {
         document
           .querySelector("#assistant")
@@ -864,6 +1177,7 @@ export default function Assistant({
       if (!restartAfterInterrupt.current && !keepCallAfterCancel.current)
         callLife.end();
     } finally {
+      if (receivedProvider==="openai") void refreshPaidBudget();
       modelRequest.current = null;
       currentQuestion.current = "";
       inFlight.current = false;
@@ -881,11 +1195,12 @@ export default function Assistant({
     }
   }
   function continuationProvider(previous:PartialReply) {
-    return providerChoice==="auto" && previous.provider && providers.some(p=>p.id===previous.provider)
+    return providerChoice==="auto" && previous.provider && previous.provider!=="openai" && providers.some(p=>p.id===previous.provider)
       ? previous.provider : provider;
   }
   async function continueReply(previous:PartialReply) {
     if (!previous.failed || busy || inFlight.current) return;
+    if (privateMode) {tip("Disable Private mode before continuing a public cloud reply.");return;}
     const target=continuationProvider(previous);
     if (!target) { tip("Choose a cloud provider in AI model settings to continue."); return; }
     let payload;
@@ -902,10 +1217,10 @@ export default function Assistant({
       stop();
       // Even a previously approved provider needs explicit cross-provider
       // consent for the failed answer's text and original question.
-      if (target!==previous.provider || !consented.current.has(target)) {
+      if (target==="openai" || target!==previous.provider || !consented.current.has(target)) {
         const allowed=await confirmation.ask({
           title:"Continue with "+providerName(target)+"?",
-          description:"Alpha will send your original question and up to 3,200 characters of the unfinished answer to "+providerName(target)+". The provider may have different data and billing terms. No other provider will receive this continuation. Confirm that your selected account remains free-only.",
+          description:"Alpha will send your original question and up to 3,200 characters of the unfinished answer to "+providerName(target)+". The provider may have different data and billing terms. No other provider will receive this continuation." + (target==="openai" ? " This consumes your paid OpenAI API budget." : " Confirm that your selected account remains free-only."),
           confirmLabel:"Continue response",focusFallback:settingsButton.current,
         });
         if(!allowed||!mounted.current)return;
@@ -922,11 +1237,12 @@ export default function Assistant({
         combined=mergeContinuation(previous.a,raw,true);
         if(combined!==previous.a)latestProvider=target;
         setPartial({...previous,a:combined,provider:latestProvider,failed:false});
-      },control.signal);
+      },control.signal,target==="openai" && providerChoice==="openai" && consented.current.has(target));
       if(control.signal.aborted||!mounted.current)throw Error("Continuation cancelled.");
       combined=mergeContinuation(previous.a,answer);
       if(combined===previous.a)throw Error("The model repeated the previous text. Try again or choose a different approved provider.");
       await append(previous.q,combined);
+      publicContext.record(previous.q,combined,false);
       completed=true;
       if(draftLatest.current.trim()===previous.q)compose("");
       tip("Response completed by "+providerName(target)+".");
@@ -935,6 +1251,7 @@ export default function Assistant({
         ? "Continuation cancelled. Your incomplete answer is still here."
         : (error as Error).message);
     } finally {
+      if(target==="openai") void refreshPaidBudget();
       modelRequest.current=null;
       currentQuestion.current="";
       inFlight.current=false;
@@ -955,7 +1272,7 @@ export default function Assistant({
       {
         title: "Clear conversation history?",
         description:
-          "Your saved conversation turns will be deleted and the loaded AI model disconnected. Any notes or workspace records you saved separately will remain.",
+          "Your saved conversation turns will be deleted and the loaded AI model disconnected. Any private memory, notes or workspace records you saved separately will remain.",
         confirmLabel: "Clear history",
         destructive: true,
         focusFallback: settingsButton.current,
@@ -967,12 +1284,17 @@ export default function Assistant({
     wait(true);
     try {
       await clear();
+      setSessionTurns([]);
+      setResearchProgress(null);
       setPartial(null);
       llm.current?.close();
       llm.current = null;
       setEngine(null);
       selectProvider("");
       consented.current.clear();
+      paidCallApproved.current = false;
+      publicContext.clear();publicCallContext.clear();
+      githubContext.current = emptyGitHubContext();
       setFallbackEnabled(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
@@ -1106,6 +1428,7 @@ export default function Assistant({
     }
   }
   function beginCall(fromWake?: WakeLanguage) {
+    paidCallApproved.current = false;
     if (
       busy ||
       inFlight.current ||
@@ -1130,6 +1453,7 @@ export default function Assistant({
     setCallMuted(false);
     typingPause.current = false;
     setTypingPaused(false);
+    publicCallContext.clear();
     callTurns.current = [];
     sharedCallTurns.current.clear();
     lastCallAnswer.current = null;
@@ -1312,7 +1636,7 @@ export default function Assistant({
       if (mounted.current) setWakeInstalling(false);
     }
   }
-  const last = messages.at(-1);
+  const last = visibleMessages.at(-1);
   const callStatus = callStarting
     ? "Connecting microphone"
     : callMuted
@@ -1328,7 +1652,7 @@ export default function Assistant({
               : "Ready";
   const activityNow = call ? "Voice call · " + callStatus
     : wake ? "Local wake listening"
-      : busy ? "Preparing a response"
+      : researchProgress ? researchProgress.a : busy ? "Preparing a response"
         : mic ? "Listening to voice input"
           : talk ? "Speaking a response"
             : alarm ? "Timer alarm awaiting acknowledgement"
@@ -1363,6 +1687,7 @@ export default function Assistant({
         <strong>Alpha assistant</strong>
         <div className="tools chat-actions">
           {chatHome ? <>
+            {!call && <RealtimeVoice eligible={!busy&&!mic&&!talk&&!wake&&!privateMode&&!draft.trim()} onOpen={()=>{stopWake();stop();show(false);setActivities(false);}}/>}
             {!call && <button
               ref={startCallButton}
               type="button"
@@ -1518,13 +1843,13 @@ export default function Assistant({
           {wakeStatus && <small className="wake-status" role="status">{wakeStatus}</small>}
         </div>
       )}
-      {chatHome && !call && !wake && !activities && !settings && (
+      {chatHome && !hasTranscript && !call && !wake && !activities && !settings && (
         <small className="call-disclosure">
           Voice calls use browser speech. Wake detection is local and off until enabled.
         </small>
       )}
-      {!chatHome && !call && replyControl}
-      {!call && !activities && !settings && (
+      {!chatHome && !call && !settings && replyControl}
+      {!chatHome && !call && !activities && !settings && (
         <button
           className={"orb " + (last ? "small" : "")}
           disabled={busy && !cloud}
@@ -1559,9 +1884,14 @@ export default function Assistant({
         </span>
       )}
       {settings && (
-        <section className="setup">
-          {chatHome && replyControl}
-          <h3>Choose an AI model</h3>
+        <AssistantSettings
+          onClose={() => { show(false); settingsButton.current?.focus(); }}
+          modelName={provider ? providerName(provider) : engine ? "On-device AI" : "Local commands"}
+          privateMode={privateMode}
+          panels={{
+            models: <>
+              <div className="settings-card">
+          <h4>Cloud provider</h4>
           <label>
             Cloud provider
             <select
@@ -1590,7 +1920,7 @@ export default function Assistant({
                 }
               }}
             >
-              <option value="auto">Automatic (choose from configured providers)</option>
+              <option value="auto">Automatic (free providers only)</option>
               <option value="">None (local only)</option>
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1600,13 +1930,25 @@ export default function Assistant({
             </select>
           </label>
           <small role="status">{providerStatus}</small>
+          {providers.some(p=>p.id==="openai") && <div className="paid-budget">
+            <strong>Optional OpenAI API · estimated monthly usage</strong>
+            {paidBudget ? <>
+              <small>UTC month {paidBudget.month}: ${(paidBudget.reportedMicro/1e6).toFixed(4)} reported estimate
+                {" + "}${(paidBudget.reservedMicro/1e6).toFixed(4)} reserved / ${(paidBudget.limitMicro/1e6).toFixed(2)} limit.
+                {" "}Available estimate: ${(Math.max(0,paidBudget.limitMicro-paidBudget.reportedMicro-paidBudget.reservedMicro)/1e6).toFixed(4)}.</small>
+              <small>{paidBudget.inputTokens.toLocaleString()} input / {paidBudget.outputTokens.toLocaleString()} output tokens reported;
+                {" "}{paidBudget.settled} of {paidBudget.requests} paid requests reconciled. Missing usage stays reserved.</small>
+            </> : <small>{paidBudgetUnavailable ? "Budget unavailable. Paid requests fail closed." : "Checking budget…"}</small>}
+            <button type="button" className="link" disabled={busy} onClick={()=>void refreshPaidBudget()}>Refresh paid usage</button>
+            <small>Separate paid API, no automatic fallback. Estimates exclude other API projects or devices and are not a platform hard cap. Native OpenAI audio requires a separate experimental local-only opt-in. Billable tools are not enabled.</small>
+          </div>}
           {providerChoice==="auto" && <label>
             Automatic routing
             <select aria-label="Automatic routing" value={routingMode} disabled={busy}
               onChange={event=>{
                 const mode=event.target.value==="priority"?"priority":"smart";
                 setRoutingMode(mode);localStorage.setItem("routing."+uid,mode);
-                setFallbackEnabled(false);consented.current.clear();
+                setFallbackEnabled(false);consented.current.clear();publicContext.clear();publicCallContext.clear();
               }}>
               <option value="smart">Smart (Gemini detailed, Groq quick)</option>
               <option value="priority">Groq first for every question</option>
@@ -1624,7 +1966,7 @@ export default function Assistant({
                   const trigger = event.currentTarget;
                   const accepted = await confirmation.ask({
                     title: "Allow approved provider fallback this session?",
-                    description: "Automatic routing may start with Gemini for detailed questions or Groq for quick chat. Only if a provider temporarily fails before output, Alpha may send the same bounded conversation context to the next approved configured provider: " + fallbackNames + ". One attempt per provider; all attempts use the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
+                    description: "Automatic routing may start with Gemini for detailed questions or Groq for quick chat. Only if a provider temporarily fails before output, Alpha may send the same public question and approved public session context to the next configured provider: " + fallbackNames + ". One attempt per provider; all attempts use the shared budget. Confirm Cloudflare remains on Workers Free if configured; OpenRouter uses zero-price routes and may share content with an upstream model provider. No billing upgrade. Provider privacy and account limits apply.",
                     confirmLabel: "Allow provider fallback",
                     focusFallback: settingsButton.current,
                   }, trigger);
@@ -1646,9 +1988,54 @@ export default function Assistant({
           <small>
             API keys and model IDs stay in .env.local or Worker secrets,
             never in chat or browser storage. The app limits requests; provider
-            free limits and billing settings still apply.
+            free limits and billing settings still apply. OpenAI paid usage requires a separate operator opt-in and manual selection.
           </small>
-          <h3>Microphone input</h3>
+              </div>
+              <div className="settings-card">
+          <h4>On-device AI</h4>
+          {engine ? (
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                engine.close();
+                setEngine(null);
+                llm.current = null;
+                tip("");
+              }}
+            >
+              Unload model
+            </button>
+          ) : (
+            <>
+              <p>
+                Use your browser’s model or download Qwen 2.5 (1.5B) for WebGPU.
+                Both options may use over 1 GB of data and storage. No API key
+                required.
+              </p>
+              <button
+                className="primary full"
+                disabled={busy}
+                onClick={() => enable(true)}
+              >
+                Use browser AI
+              </button>
+              <button
+                className="secondary full"
+                disabled={busy}
+                onClick={() => enable(false)}
+              >
+                Load Qwen locally
+              </button>
+            </>
+          )}
+              </div>
+            </>,
+            voice: <>
+              <div className="settings-card">
+                <h4>How Alpha replies</h4>
+                {replyControl}
+          <h4>Microphone input</h4>
           <label>
             <input type="checkbox" aria-label="Noise-reduced microphone" checked={filteredInput}
               disabled={call||mic||busy||wake}
@@ -1660,7 +2047,7 @@ export default function Assistant({
             Noise-reduced microphone (supported desktop Chromium browsers)
           </label>
           <small>Uses browser noise suppression, echo cancellation and gain control for recognition when speech-track input is supported. Processing is device-dependent. If speech stops working, switch off and retry with default microphone. Wake remains local-only.</small>
-          <h3>Speaking voice</h3>
+          <h4>Speaking voice</h4>
           <label>
             Browser voice
             <select
@@ -1702,43 +2089,9 @@ export default function Assistant({
           >
             Preview voice
           </button>
-          <h3>On-device AI</h3>
-          {engine ? (
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                engine.close();
-                setEngine(null);
-                llm.current = null;
-                tip("");
-              }}
-            >
-              Unload model
-            </button>
-          ) : (
-            <>
-              <p>
-                Use your browser’s model or download Qwen 2.5 (1.5B) for WebGPU.
-                Both options may use over 1 GB of data and storage. No API key
-                required.
-              </p>
-              <button
-                className="primary full"
-                disabled={busy}
-                onClick={() => enable(true)}
-              >
-                Use browser AI
-              </button>
-              <button
-                className="secondary full"
-                disabled={busy}
-                onClick={() => enable(false)}
-              >
-                Load Qwen locally
-              </button>
-            </>
-          )}
+              </div>
+              <details className="settings-card">
+                <summary>Voice, interruption and wake detection</summary>
           <p>
             Speech may use the browser's online service. Call mode automatically
             listens after each spoken reply. Voice turns stay private in this
@@ -1749,12 +2102,57 @@ export default function Assistant({
             is optional, local only, and requires an installed on-device English
             (UK or US) language pack. It never activates in the background.
           </p>
+              </details>
+            </>,
+            privacy: <div className="settings-card">
+          <h4>Data sharing</h4>
+          <label><input type="checkbox" checked={privateMode} disabled={busy}
+            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();githubContext.current = emptyGitHubContext();setPartial(null);}}/>
+            Private mode (on-device model only)</label>
+          <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
+          <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}
+            onChange={async e=>{
+              if(!e.currentTarget.checked){setAllowPublicCallContext(false);publicCallContext.clear();return;}
+              const accepted=await confirmation.ask({title:"Enable public call context?",
+                description:"Only for non-sensitive questions. Completed cloud replies from this call can be reused for conversational follow-ups until the call ends. Private memory, saved history, local commands and previous calls are never included. Your browser speech service may still process spoken input.",
+                confirmLabel:"Allow public call context",focusFallback:settingsButton.current},e.currentTarget);
+              if(accepted&&mounted.current&&!inFlight.current)setAllowPublicCallContext(true);
+            }}/> Allow context for non-sensitive cloud calls (this session)</label>
+          <small>Off by default. Each call starts with empty cloud context; private calls and local memory stay separate.</small>
+            </div>,
+            memory: <div className="settings-card">
+          <details className="memory-settings">
+            <summary>Manage memory ({memory.facts.length} saved)</summary>
+          <MemoryPanel memory={memory} disabled={busy} confirmDelete={(fact,trigger)=>confirmation.ask({
+            title:"Delete this memory?",description:"Remove "+fact.name+" from your saved memory. This does not delete any separately saved notes or chat history.",
+            confirmLabel:"Delete memory",destructive:true,focusFallback:settingsButton.current,
+          },trigger)}/>
+          </details>
+            </div>,
+            tools: <div className="settings-card">
+          <h4>Read-only tools</h4>
+          <div data-tool-version={toolVersion}>{registry.manifests().map(tool=><div key={tool.id} className="settings-tool-row">
+            <div><strong>{tool.description}</strong><small>{tool.destination} · {registry.isApproved(tool.id)?"Allowed this session":"Ask before use"}</small></div>
+            {registry.isApproved(tool.id)&&<button type="button" className="link" onClick={()=>{registry.revoke(tool.id);updateTools(n=>n+1);}}>Revoke</button>}
+          </div>)}</div>
+          <LocalFilesPanel files={localFiles} update={() => refreshLocalFiles(version => version + 1)}
+            disconnect={disconnectLocalFiles} disabled={busy}/>
+          <BrowserCompanionPanel client={companion} current={browserState} update={setBrowserState}
+            disabled={busy || privateMode} requestApproval={(action, destination) => confirmation.ask({
+              title: action === "open" ? "Open this site in the isolated browser?" : action === "preview" ? "Show a private screenshot?" : "Hand the browser to you?",
+              description: destination + (action === "open" ? " · Read-only navigation. No automatic account actions." : action === "preview" ? " · Screen content stays in this session and is not sent to a model." : " · You control the separate window. Alpha cannot capture it or automatically resume."),
+              confirmLabel: action === "open" ? "Open website" : action === "preview" ? "Show screenshot" : "Take control",
+              focusFallback: settingsButton.current,
+            })}/>
+            </div>,
+            history: <div className="settings-card">
+              <h4>Conversation history</h4>
+              <p>Clear your saved conversation only. Your separately saved notes, tasks and private memory are not deleted.</p>
           {chatHome && <button type="button" className="secondary" title="Clear conversation" aria-label="Clear conversation"
             disabled={busy} onClick={(e) => void clearChat(e.currentTarget)}><Trash2 aria-hidden="true"/> Clear conversation</button>}
-          <button className="link" onClick={() => show(false)}>
-            Back to chat
-          </button>
-        </section>
+            </div>,
+          }}
+        />
       )}
       {notice && (
         <p className="hint" role="status">
@@ -1786,9 +2184,9 @@ export default function Assistant({
           </button>
         </div>
       )}
-      {chatHome && activities && <ActivityPanel items={items} current={activityNow} history={historyStatus} close={() => setActivities(false)}/>}
+      {chatHome && activities && <ActivityPanel items={items} current={activityNow} history={historyStatus} automation={privateMode ? null : automationService} privateMode={privateMode} close={() => setActivities(false)}/>}
       {!settings && !activities &&
-        (last || partial ? (
+        (last || partial || researchProgress ? (
           <div
             className="answers"
             ref={transcript}
@@ -1799,9 +2197,9 @@ export default function Assistant({
             aria-live="polite"
           >
             {(chatHome
-              ? messages
+              ? visibleMessages
               : history
-                ? messages.slice().reverse()
+                ? visibleMessages.slice().reverse()
                 : last
                   ? [last]
                   : []
@@ -1809,6 +2207,9 @@ export default function Assistant({
               <section key={m.id}>
                 <b className="user-message">{m.q}</b>
                 <MarkdownReply text={m.a} />
+                {sessionTurns.some(turn => turn.id === m.id) ? (
+                  <small className="session-turn-note">Only in this session · not saved to chat history</small>
+                ) : <>
                 <button
                   className="link"
                   disabled={busy}
@@ -1833,8 +2234,15 @@ export default function Assistant({
                 >
                   Save as note
                 </button>
+                </>}
               </section>
             ))}
+            {researchProgress && (
+              <section className="research-progress" role="status" aria-label="Research progress">
+                <b className="user-message">{researchProgress.q}</b>
+                <MarkdownReply text={researchProgress.a} />
+              </section>
+            )}
             {partial && (
               <section
                 className="streaming-reply"
@@ -1868,8 +2276,13 @@ export default function Assistant({
             <p>
               {call
                 ? "Your spoken turns stay private. Type a message anytime or ask Alpha to write an answer in chat."
-                : "Ask a question, plan your day or explore an idea. Speak and pause to send, or type below."}
+                : "Ask a question, plan your day or explore an idea. Type below, or use the microphone."}
             </p>
+            {chatHome && !call && <div className="chat-starters" aria-label="Things Alpha can do">
+              <button type="button" onClick={()=>compose("Check my GitHub")}>Check my GitHub</button>
+              <button type="button" onClick={()=>compose("Find jobs")}>Find jobs</button>
+              <button type="button" onClick={()=>compose("What can you do?")}>Explore capabilities</button>
+            </div>}
           </div>
         ))}
       {chatHome && hasTranscript && !settings && !activities && showLatest && (
@@ -1880,6 +2293,7 @@ export default function Assistant({
           </button>
         </div>
       )}
+      {privateMode && !settings && <small className="private-mode-indicator">Private mode · cloud and research disabled</small>}
       <form
         className="ask"
         onSubmit={(e) => {
@@ -1945,7 +2359,7 @@ export default function Assistant({
           </button>
         )}
       </form>
-      <div className="quick">
+      {(!chatHome || (!hasTranscript && !settings && !activities && !call)) && <div className="quick">
         <button
           disabled={busy}
           onClick={() =>
@@ -1980,7 +2394,7 @@ export default function Assistant({
         >
           Draft prompt
         </button>
-      </div>
+      </div>}
       {confirmation.dialog}
     </aside>
   );

@@ -1,0 +1,8 @@
+{
+  "name": "alpha-local-browser-companion",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node index.mjs", "install-browser": "playwright install chromium" },
+  "engines": { "node": ">=22" },
+  "dependencies": { "playwright": "1.56.1" }
+}

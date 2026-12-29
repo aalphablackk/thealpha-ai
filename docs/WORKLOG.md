@@ -93,3 +93,85 @@
 - Owner reports speech not recognized in a noisy environment, wants spoken barge-in during Alpha playback. Actual recognition used default browser capture; new foreground processed audio track on supported Chromium now receives browser noise/echo/gain constraints, local level meter and confirmed-settings status. Browser default remains labelled fallback, local wake unchanged.
 - Measured ambient calibration before playback, bounded no-transcript/finalization recovery, track cleanup on every terminal state. Real fan, recognition and acoustic interruption require owner hardware acceptance; no audio recorded, added charges or deployment.
 - 95/95 tests plus Worker/frontend types, production build and compiled JSDOM simulated calls passed, confirming conditioned track use, steady fan ignored, speech-energy barge-in, private context and full track release. Actual acoustic speech/wake remains user device acceptance.
+
+## 23 December 2026 · Phase 3 first review
+
+- Owner approved Phase 2 release independently of acoustic tests. Main merged PR #4 at 0bc6499170e8ebdfedd1b1bf25283cda8ee3749d; dedicated voice branch preserves the exact tested implementation with a real-device checklist.
+- Phase 3 started from that main baseline. Implemented explicit owner memory (save/read/edit/delete/disable/export), UID-scoped Firestore rules, separate private request and ephemeral public context, and schema-validated session-authorized read-only registry. GitHub and Wikimedia reference adapters use fixed public sources, not model-generated citations. No paid dependencies or new keys.
+- 103 automated tests, frontend/Worker checks, production build, local Firebase emulator isolation and compiled UI simulation passed; actual public API lookups succeeded. Physical device voice, signed-in live Firebase/browser and full research planner remain open. See [Phase 3 review](PHASE-3-MEMORY-RESEARCH.md).
+
+### 23 December — Phase 3 local-review refinement
+
+- Baseline `871d6f5`, PR #5. Owner reported memory confirmations/recall appearing as a separate interface and GitHub producing no visible response; Wikipedia produced links.
+- Moved ephemeral private replies into the normal transcript without including them in persistence or model context; memory administration remains in a collapsed Settings section. Source lookups show progress and explicit failure/denial as ordinary chat replies; public adapter recognizes repository commands and URLs, and Wikipedia adds sanitized excerpts.
+- Ran 103 tests, TypeScript/Worker check, production build, compiled simulated UI including success/failure/independent consent; live public GitHub and Wikipedia adapter calls returned results. No production deployment, cloud model, physical mic or owner browser retest.
+
+### 23 December — Phase 3 additional public evidence tools
+
+- Owner requested continued progress in parallel with the opportunity tracker. Started from verified PR #5 remote head `8172e49` in a separate checkout, preserving the earlier checkout and main/voice-validation.
+- Added public GitHub README excerpt and Crossref bibliographic DOI metadata searches using separate, bounded, no-key sessions. Explicit commands route to fixed read-only destinations and use the existing permission dialog, visible progress, source-bearing normal chat, and revocation. Raw untrusted address/URL-like text is defanged before Markdown rendering, preventing GFM automatic links outside validated sources.
+- Real unauthenticated GitHub README lookup returned the expected public The Alpha AI README. Crossref requests from this environment timed out; mocked valid/invalid/rate-limit results tested, and actual browser-network acceptance remains outstanding. No private information, external AI inference, dependency, billing, data-model or deploy change.
+- Final verification: 108/108 unit tests passed, Worker and frontend TypeScript checks and production build succeeded, and compiled JSDOM UI smoke passed (independent source consent, denial, README and DOI links and blocked untrusted automatic links, plus prior regression flows). This is simulated UI evidence, not live browser/mic or Crossref network acceptance.
+
+## Phase 4 — browser companion review slice
+- Base exact Phase 3 review tree at a1cdc997. Separate companion package with pinned Playwright and isolated temporary Chromium, fixed loopback pairing, allowlist/DNS check, bounded local API and explicit confirmation; no model tool transfer, account automation or arbitrary browser clicks.
+- Chat and Settings now expose verified open status, optional private screenshot and irreversible manual takeover until close. All credentials and screenshots remain session-local. Read-only automatic mode blocks other hosts, non-read verbs and redirects; manual user interaction is a separate mode.
+- 113 automated tests and worker/frontend build/type checks passed. Actual loopback server used mock browser adapter. Compiled JSDOM UI passed simulated pairing/deny/approval/screenshot/takeover/disconnect and no cloud leakage. No headed physical device browser or real sign-in tested. No paid infrastructure, main merge or deployment.
+
+### 23 December — Phase 5 durable task execution review slice
+- Independent Phase 5 implementation based on verified `a1cdc997` Phase 3 tree; stack above Phase 4 for review. Added owner-gated task routes and additive D1 table, safe UUID creates, bounded lease-based cron, private one-shot due reminders, anonymous 6/24-hour public GitHub metadata watches, latest success/error state, pause/resume/cancel/remove, and the Automation Centre panel. No auto-sending, AI calls or false off-app notifications.
+- `npm run check`: 117 tests passed; Worker/frontend TypeScript and production build passed. Real SQLite transport and provider fixtures exercise concurrent claims, cancellation, ownership, source validation and caps. Compiled React signed-in panel smoke passed using synthetic auth and Worker/SQLite transport, with create denial, scheduling, pause/resume, verified metadata state, cancellation and removal. No real account or cron exercised. See [phase guide](PHASE-5-DURABLE-TASKS.md) for live review and rollback. No merge or deploy.
+- Phase 5 stacked above Phase 4 review tree and retested: 122/122, build and both TS checks, full compiled app UI and dedicated automation panel simulation passed. No live Worker/cron/notification verification or deploy.
+
+## Phase 6 — release hardening review slice
+- Stack on Phase 5 review: bounded local versioned workspace backup, malformed/credential-shaped data rejection, local preview, explicit restore consent, fresh IDs, owner-scope and existing-record preservation. No chat memory, tokens, provider keys or scheduler data included; no external file processing.
+- Browser companion defense in depth: deny WebSockets in automatic preview, allow manual owner control only following takeover, and do not claim a closed page as open. Mock browser regressions pass; actual headed browser remains owner acceptance.
+- 129/129 combined automated tests, Worker/frontend TypeScript, production build, full app plus targeted Automation Centre and backup settings compiled UI simulations passed. Added owner restore collision/cross-account test to disposable Firebase integration suite; temporary CLI install was stopped when it did not finish in the review window, so that new emulator scenario is still pending. No live data.
+- Final real device/browser/provider, closed-tab cron, account sync and release/rollback verification require owner review. Main unchanged; no deploy or paid services.
+
+## 2026-12-24 — Optional OpenAI review
+
+- Added server-side Responses streaming with a priced text-only allowlist, explicit opt-in, no automatic paid fallback, and no native OpenAI audio.
+- Added local persistent and owner-scoped D1 monthly estimated-use ledgers, preflight reservation, reported token settlement and visible usage. Uncertain usage is retained rather than refunded. The budget is not a universal billing guarantee.
+- Verified 137 automated tests, Worker typecheck, production build, and a synthetic local Vite HTTP smoke (including origin rejection, explicit consent, text streaming and ledger). No real API calls or deployment.
+- Documented exact local setup, model price reference, voice limitations and future acceptance in [OPENAI-OPTIONAL-PROVIDER.md](OPENAI-OPTIONAL-PROVIDER.md).
+
+## Experimental native OpenAI speech-to-speech
+
+Added separately enabled local WebRTC and voice dialog with semantic VAD, automatic interruption and requested noise/echo suppression. Shared conservative $1 reservation, sideband usage monitor, two-minute watchdog, count/usage cutoff, server hangup and durable recovery marker. No live paid API/audio testing, deployment or merge.
+
+## 2026-12-28 — Chat-native durable automation
+
+- Routed precise reminders and bounded public GitHub metadata watches through ordinary chat with explicit owner approval, exact task lookup, validated result receipt and conservative ambiguous-write reconciliation.
+- Added optional Worker-backed durable status inside Activities, manual/60-second refresh while open, and honest reporting of reminder due records rather than claiming notification delivery. No Worker schema, provider default, Firebase, or billing change.
+- 156 automated tests (eight new), frontend/Worker typechecks, production build and two compiled UI simulations passed. Owner live acceptance and closed-tab due-status verification remain separate. [Phase 7 guide](PHASE-7-CHAT-AUTOMATION.md). No merge/deploy.
+
+## 2026-12-29 — Phase 9 local project files
+
+- Owner-selected browser folder with a read-only picker, explicit local chat
+  commands and matching settings panel. Sensitive paths, common secret file
+  names, traversal, oversized/binary files and runaway scans are rejected.
+  Results remain session-only, excluded from prior model/saved chat context;
+  disconnect drops the handle and clears local turns.
+- Four new tests; 174 total automated tests, Worker/frontend typechecks and
+  production build pass. Chromium executable is missing from this review
+  environment; a real native folder picker test remains necessary.
+- Vercel frontend setup notes retain the authenticated Worker and document
+  server-only key rules. No backend migration, deployed testing, merge, or
+  paid calls performed.
+
+## 2026-12-29 — Vercel gateway and conversational file intents
+
+- Added an actual same-origin Vercel Node function with fixed browser service
+  route, exact origin and Bearer header checks, allowlisted Worker operations,
+  bounded request bodies, no redirects and no-store streaming.
+- Default proxy preserves the existing owner-authenticated Worker, paid ledger
+  and durable automation. Optional Vercel-side free-provider keys only use
+  free gateway configuration and the same Worker D1 quota gate. No in-memory
+  substitute or fallback to paid providers in direct mode.
+- Added explicit conversational local-folder listing, filename search and
+  preview intents without sending local content to a model.
+- Seven new tests; 181 automated tests, frontend/Worker typechecks and build
+  passed. Vercel live deployment, account sign-in, real provider calls and real
+  local picker remain acceptance gates. No provider charges or production
+  hosting writes made.

@@ -16,6 +16,20 @@ service cloud.firestore {
     && text(v.group,200) && v.actual is number && v.target is number
     && text(v.plan,3000) && v.updated is int && text(v.completed,10);
   }
+  function validMemory(v,id) {
+   return v.keys().hasOnly(['id','name','value','source','createdAt','updatedAt'])
+    && v.keys().hasAll(['id','name','value','source','createdAt','updatedAt'])
+    && v.id == id && id.matches('[a-zA-Z0-9-]{1,100}')
+    && text(v.name,80) && v.name.size()>0 && text(v.value,600) && v.value.size()>0
+    && v.source == 'owner' && v.createdAt is int && v.createdAt >= 0
+    && v.updatedAt is int && v.updatedAt >= v.createdAt;
+  }
+  match /users/{uid}/memory/{id} {
+   allow read, delete: if owner(uid);
+   allow create: if owner(uid) && validMemory(request.resource.data,id);
+   allow update: if owner(uid) && validMemory(request.resource.data,id)
+     && request.resource.data.createdAt == resource.data.createdAt;
+  }
   match /users/{uid}/chatTurns/{id} {
    allow read, delete: if owner(uid);
    allow create: if owner(uid)
