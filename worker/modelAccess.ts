@@ -35,6 +35,16 @@ async function input(request: Request) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid request");
   return raw as Record<string, unknown>;
 }
+// The first explicit administrator create action can initialize the additive
+// schema on the existing D1 binding. No guest request or GET performs DDL.
+async function ensureInviteSchema(db: D1Database) {
+  const statements=[
+    "CREATE TABLE IF NOT EXISTS model_invites (id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,label TEXT NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,redeemed_uid TEXT,redeemed_at INTEGER,revoked_at INTEGER)",
+    "CREATE INDEX IF NOT EXISTS model_invites_access ON model_invites(redeemed_uid,revoked_at)",
+    "CREATE INDEX IF NOT EXISTS model_quota_day ON model_quota(day)",
+  ];
+  for(const sql of statements) await db.prepare(sql).run();
+}
 export async function invitationsRoute(request: Request, db: D1Database, uid: string, owner: string | undefined, json: Reply) {
   const path = new URL(request.url).pathname;
   const role = await modelRole(db, uid, owner);
@@ -58,10 +68,15 @@ export async function invitationsRoute(request: Request, db: D1Database, uid: st
   }
   if (role !== "owner") return json({error:"Only the administrator can manage invitations."},403);
   if (path === "/model/invitations" && request.method === "GET") {
-    const rows = await db.prepare(
-      "SELECT id,label,created_at,expires_at,redeemed_uid,redeemed_at,revoked_at FROM model_invites ORDER BY (revoked_at IS NULL AND (redeemed_uid IS NOT NULL OR expires_at>strftime('%s','now')*1000)) DESC, created_at DESC LIMIT 100"
-    ).all<Invite>();
-    return json(rows.results.map(row=>({...row,redeemed:!!row.redeemed_uid})));
+    try {
+      const rows = await db.prepare(
+        "SELECT id,label,created_at,expires_at,redeemed_uid,redeemed_at,revoked_at FROM model_invites ORDER BY (revoked_at IS NULL AND (redeemed_uid IS NOT NULL OR expires_at>strftime('%s','now')*1000)) DESC, created_at DESC LIMIT 100"
+      ).all<Invite>();
+      return json(rows.results.map(row=>({...row,redeemed:!!row.redeemed_uid})));
+    } catch(error) {
+      if (error instanceof Error && /no such table:\s*model_invites/i.test(error.message)) return json([]);
+      throw error;
+    }
   }
   if (path === "/model/invitations" && request.method === "POST") {
     let label: string;
@@ -70,6 +85,7 @@ export async function invitationsRoute(request: Request, db: D1Database, uid: st
       if (Object.keys(raw).length!==1 || typeof raw.label !== "string" || !raw.label.trim() || raw.label.trim().length>80) throw Error();
       label=raw.label.trim();
     } catch { return json({error:"Choose an invitation label (1–80 characters)."},400); }
+    await ensureInviteSchema(db);
     const id = crypto.randomUUID(), token=hex(crypto.getRandomValues(new Uint8Array(32)));
     const digest=await hash(token);
     const result=await db.prepare(
