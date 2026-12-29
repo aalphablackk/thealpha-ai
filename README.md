@@ -53,7 +53,7 @@ The separate [OpenAI review branch guide](docs/OPENAI-OPTIONAL-PROVIDER.md) desc
 
 ## Cost and boundaries
 
-Designed for Firebase **Spark** with classic Hosting, email/password Authentication and the default Firestore database. The base app requires no paid AI calls, Firebase Functions or secret API keys. Optional model keys stay on the local server or the owner-only Worker; no live paid use is required. Background search uses a separate Cloudflare Worker and D1 on their free tiers. Public GitHub imports are read-only and rate-limited. Service quotas, device capabilities and connectivity still apply. The app has no automatic paid fallback.
+Designed for Firebase **Spark** with classic Hosting, email/password Authentication and the default Firestore database. The base app requires no paid AI calls, Firebase Functions or secret API keys. Optional model keys stay on the local server or the owner-only Worker; no live paid use is required. Background search uses a separate Cloudflare Worker and D1 on their free tiers. Public GitHub imports are read-only and rate-limited. Chat also supports public [branch and merge-candidate review](docs/PHASE-12-GITHUB-MERGE-REVIEW.md), with pinned commit evidence and open PR references; no merge or deletion is performed. Service quotas, device capabilities and connectivity still apply. The app has no automatic paid fallback.
 
 Workflows run on demand. Script records are text. API records document endpoints and do not execute arbitrary requests. AI cannot submit applications, commit code or independently run background jobs; the optional Worker runs explicitly approved bounded schedules. There is no cloud file upload. See [data flows and design choices](docs/ARCHITECTURE.md).
 

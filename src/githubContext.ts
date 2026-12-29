@@ -28,7 +28,7 @@ export function rememberGithubResult(context: GitHubContext, tool: string, input
       .filter((repo): repo is string => !!repo && repo.split("/")[0].toLowerCase() === owner.toLowerCase());
     return { owner, repos, lastRepo: undefined };
   }
-  if (tool === "github.public-audit") {
+  if (tool === "github.public-audit" || tool === "github.public-merge-review") {
     const {repo,branch} = repositorySelection(input);
     return {...addRepo(context,repo),lastBranch:branch};
   }
@@ -56,6 +56,16 @@ export function resolveGithubFollowup(question: string, context: GitHubContext, 
   if (/^(?:list|show|check)\s+(?:(?:the|all)\s+)?branches(?:\s+(?:for|in|of)\s+(?:this|that|the)\s+(?:repo|repository))?$/i.test(q)) {
     if(!lastRepo) throw Error("Which public repository? Send the GitHub URL.");
     return "List public GitHub branches for " + lastRepo;
+  }
+  if (/^(?:review|check|show|list)\s+(?:the\s+)?(?:merge candidates|merge readiness|branch cleanup)(?:\s+(?:for|in|of)\s+(?:this|that|the)\s+(?:repo|repository))?$/i.test(q) ||
+      /^(?:what|which branches)\s+(?:can|could|should)\s+(?:we|I)\s+merge$/i.test(q)) {
+    if (!lastRepo) throw Error("Which public repository? Send the GitHub URL.");
+    return "Review merge candidates for " + lastRepo;
+  }
+  const compareRequest = q.match(/^compare\s+(?:the\s+)?branch\s+(.+?)(?:\s+(?:to|against)\s+(?:the\s+)?default branch)?$/i);
+  if (compareRequest) {
+    if (!lastRepo) throw Error("Which public repository? Send its GitHub URL first.");
+    return "Review merge candidates for " + lastRepo + " @ " + branchName(compareRequest[1]);
   }
   const branchRequest=q.match(/^(?:review|audit|check|inspect)\s+(?:the\s+)?branch\s+(.+)$/i);
   if(branchRequest) {
