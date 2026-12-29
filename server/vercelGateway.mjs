@@ -2,6 +2,7 @@ const error = (message, status) => Response.json({error: message}, {
   status, headers: {"Cache-Control":"no-store"},
 });
 const UUID = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
+const FREE_PROVIDER_IDS = new Set(["groq", "gemini", "cloudflare", "openrouter"]);
 const BEARER = /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/;
 
 // Only deployment variables, never posted URLs, select the upstream.
@@ -103,13 +104,30 @@ export async function vercelGateway(request, env, send = fetch) {
       // No owner/provider information is inferred from client metadata.
       const verified = await forward("/model/providers","GET");
       if (!verified.ok) return safeReply(verified);
-      await verified.body?.cancel().catch(()=>{});
+      const workerProviders = await verified.json();
+      if (!Array.isArray(workerProviders)) return error("Worker provider list unavailable.",502);
+      const workerFree = workerProviders.filter(provider =>
+        provider && FREE_PROVIDER_IDS.has(provider.id) && !provider.paid &&
+        typeof provider.name === "string" && typeof provider.model === "string");
       // The standard proxy needs no provider implementation at startup.
       // Vercel explicitly includes the three TypeScript modules for this optional mode.
       const { configuredProviders, modelChat } = await import("../worker/modelGateway.ts");
       const config = freeProviderConfig(env);
-      if (path === "/model/providers") return Response.json(configuredProviders(config),{headers:{"Cache-Control":"no-store"}});
+      const direct = configuredProviders(config);
+      // Use Vercel credentials when present; keep Worker-backed free models
+      // (including the native Cloudflare binding) available in the same list.
+      const available = new Map(workerFree.map(provider => [provider.id, provider]));
+      for (const provider of direct) available.set(provider.id, provider);
+      if (path === "/model/providers") return Response.json([...available.values()],{headers:{"Cache-Control":"no-store"}});
       if (path === "/model/budget") return Response.json(null,{headers:{"Cache-Control":"no-store"}});
+      let selected;
+      try { selected = JSON.parse(body).provider; } catch { return error("Invalid model request.",400); }
+      if (!FREE_PROVIDER_IDS.has(selected) || !available.has(selected))
+        return error("This free provider is not configured.",400);
+      if (!direct.some(provider => provider.id === selected)) {
+        // Worker-backed requests already claim the same D1 quota themselves.
+        return safeReply(await forward(path, request.method, body));
+      }
       const quota = async () => {
         const check = await forward("/model/quota","POST","{}");
         if (check.status === 429) { await check.body?.cancel().catch(()=>{}); return false; }
