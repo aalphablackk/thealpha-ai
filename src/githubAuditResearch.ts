@@ -1,4 +1,4 @@
-import { repoPath } from "./github.ts";
+import { canonicalSelection, repositorySelection, branchName } from "./githubRef.ts";
 import type { ReadTool, ToolResult } from "./toolRegistry.ts";
 
 type TreeEntry = { path: string; type: string; sha: string; size?: number };
@@ -8,7 +8,7 @@ const maxFile = 48 * 1024;
 const maxReviewFiles = 6;
 const shaPattern = /^[0-9a-f]{40}$/i;
 
-async function boundedJson(response: Response, cap: number) {
+export async function boundedJson(response: Response, cap: number) {
   if (!response.ok) throw Error(response.status===404?"Public repository or file not found.":response.status===403||response.status===429?"GitHub public API access is limited right now.":"GitHub could not complete this lookup.");
   if(Number(response.headers.get("content-length"))>cap || !response.body) throw Error("GitHub response exceeds the review limit.");
   const reader=response.body.getReader();
@@ -55,8 +55,16 @@ function chooseFiles(tree:TreeEntry[]){
     if(result.length>=maxReviewFiles - 1)break;
   }
   // Reserve one read for an actual entrypoint, not only configuration.
-  const entry = candidates.find(e => /^(?:src\/(?:App|main|index)\.(?:tsx?|jsx?)|js\/(?:app|main|cart|script)\.js|scripts\/(?:app|main|cart|script)\.js|index\.html|app\.py|main\.py)$/i.test(e.path));
-  if(entry && !result.some(f=>f.path===entry.path))result.push(entry);
+  const entrypoints = [
+    /^(?:src\/(?:App|main|index)\.(?:tsx?|jsx?)|(?:public\/)?js\/(?:app|main|index|shop|script)\.js|scripts\/(?:app|main|cart|script)\.js|(?:public\/)?index\.html|app\.py|main\.py)$/i,
+    /^(?:public\/)?js\/(?:cart|bag|store|order|inventory|validation)\.js$/i,
+    /^(?:public\/)?js\/(?:accounts|admin|profile)\.js$/i,
+  ];
+  for (const pattern of entrypoints) {
+    if(result.length>=maxReviewFiles) break;
+    const entry = candidates.find(e=>pattern.test(e.path) && !result.some(f=>f.path===e.path));
+    if(entry) result.push(entry);
+  }
   return result;
 }
 
@@ -116,21 +124,23 @@ export function githubAuditResearch(send:typeof fetch=fetch):ReadTool{
     id:"github.public-audit",version:1,access:"read-only",
     description:"Review a public GitHub repository structure and selected project files",
     destination:"api.github.com",sourceOrigins:["https://github.com"],
-    inputSchema:{type:"string",minLength:1,maxLength:200,description:"Public GitHub owner/repository"},
-    validate:repoPath,
+    inputSchema:{type:"string",minLength:1,maxLength:340,description:"Public GitHub owner/repository, optionally on an exact branch"},
+    validate:canonicalSelection,
     match(question){
       const q=question.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,"").replace(/[?!]+$/,"");
       const m=q.match(/^(?:audit|review|inspect|analy[sz]e|check (?:the )?(?:whole|entire|full))\s+(?:public\s+)?(?:github\s+)?(?:repo|repository)\s+(.+)$/i);
-      return m?repoPath(m[1]):null;
+      return m?canonicalSelection(m[1]):null;
     },
     async execute(input,signal){
-      const path=repoPath(input);
+      const {repo:path,branch:requestedBranch}=repositorySelection(input);
       const options:RequestInit={headers:{Accept:"application/vnd.github+json"},credentials:"omit",redirect:"error",cache:"no-store",signal};
       const url=base+path;
       const meta=await boundedJson(await send(url,options),150_000);
       if(meta?.private!==false||typeof meta.full_name!=="string"||meta.full_name.toLowerCase()!==path.toLowerCase()||
          typeof meta.default_branch!=="string"||!meta.default_branch||meta.default_branch.length>150)throw Error("Unexpected public repository metadata.");
-      const branch=await boundedJson(await send(url+"/branches/"+encodeURIComponent(meta.default_branch),options),100_000);
+      const selectedBranch=branchName(requestedBranch ?? meta.default_branch);
+      const branch=await boundedJson(await send(url+"/branches/"+encodeURIComponent(selectedBranch),options),100_000);
+      if (typeof branch.name === "string" && branch.name !== selectedBranch) throw Error("Branch response does not match the request.");
       const ref=branch?.commit?.sha,treeSha=branch?.commit?.commit?.tree?.sha;
       if(!shaPattern.test(ref)||!shaPattern.test(treeSha))throw Error("GitHub did not return a valid commit and tree.");
       const rawTree=await boundedJson(await send(url+"/git/trees/"+treeSha+"?recursive=1",options),maxTree);
@@ -142,7 +152,7 @@ export function githubAuditResearch(send:typeof fetch=fetch):ReadTool{
       const roots=[...new Set(tree.map(e=>e.path.split("/")[0]))].filter(s=>!s.startsWith(".")).slice(0,16);
       const fields:ToolResult["fields"]=[
         {label:"Scope",value:(rawTree.truncated?"GitHub returned a truncated tree. ":"")+"Read-only structural review: listed repository paths and up to six selected safe configuration, README and entrypoint files at one public commit. I did not execute code, run tests, read credentials, access private repositories, or audit every source line."},
-        {label:"Commit",value:ref+" · "+meta.default_branch},
+        {label:"Commit",value:ref+" · "+selectedBranch},
         {label:"Structure",value:blobs.length+" visible file paths; top-level: "+(roots.join(", ")||"none")},
         {label:"Test files and CI",value:tests.length+" matching test paths and "+workflows.length+" workflow files located. "+(tests.length?"Run the suite and verify its coverage.":"No conventional test paths found; check whether tests use another layout.")},
       ];
@@ -162,7 +172,8 @@ export function githubAuditResearch(send:typeof fetch=fetch):ReadTool{
       }
       if(skipped.length)fields.push({label:"Unverified files",value:skipped.join(", ").slice(0,1000)+" could not be read; no conclusion drawn about them."});
       if(!fields.some(f=>/README/i.test(f.label)))fields.push({label:"Documentation",value:"No supported README was inspected. Check setup and architecture documentation before onboarding."});
-      fields.push({label:"Recommendation",value:workflows.length?"Inspect the latest actual CI result, run a clean install/build locally, and test the most important user flow. Do not merge solely based on file structure.":"Prioritize a repeatable test/build script, CI workflow and a clean local setup before release."});
+      if (!tests.length && roots.every(root=>/^(?:readme|docs?|license|changelog)/i.test(root))) fields.push({label:"Branch coverage",value:"This branch appears documentation-heavy. Ask to show branches, then review the implementation branch before judging the whole project."});
+      fields.push({label:"Recommendation",value:workflows.length?"Inspect the latest actual CI result, run a clean install/build locally, and test the most important user flow. Do not merge solely based on file structure.":tests.length?"Connect the existing tests to a repeatable command and CI workflow, then verify an actual run before release.":"Prioritize a repeatable test/build script, CI workflow and a clean local setup before release."});
       return {title:"Public repository review: "+path,fields,sources,checkedAt:Date.now()};
     }
   };
