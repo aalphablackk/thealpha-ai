@@ -127,3 +127,14 @@ Branch feature/openai-realtime-voice follows optional OpenAI text. [Setup and li
 ## Phase 7 — chat-native durable schedules
 
 Branch `feature/phase-7-chat-automation` stacks on `feature/openai-realtime-voice`. The deterministic local parser and owner-approved chat flow use the existing durable Worker; Activities reads actual status. No model invocation or uncontrolled outside action. [Setup, acceptance and limitations](PHASE-7-CHAT-AUTOMATION.md). 156 tests, both TypeScript checks, production build and two compiled UI simulations pass. Live account, cron, push notifications and device acceptance are not proven. No merge or deployment.
+
+## Phase 9 — owner-selected local folder (review)
+
+Stacked on the Phase 8B settings/repository review. See
+[Phase 9 local files and Vercel setup](PHASE-9-LOCAL-FILES.md). A read-only native
+folder picker and explicit local chat commands expose bounded text inspection
+without an HTTP local bridge, cloud transmission or persistent filesystem
+grant stored by the app. Disconnect clears the folder and local chat results.
+The existing isolated browser companion stays independent. No cloud runtime,
+authentication, automation, or paid provider changes. Real Windows picker
+and Vercel deployment are owner acceptance steps.
