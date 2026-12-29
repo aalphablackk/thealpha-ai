@@ -2,6 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { automationRoute, runAutomationDue } from "./automation.ts";
 import { configuredProviders, modelChat, openAIBudgetStatus, readBounded, type ModelEnv } from "./modelGateway.ts";
 import { d1PaidBudget } from "./openaiBudget.ts";
+import { invitationsRoute, modelRole } from "./modelAccess.ts";
 import {
   fetchBoards,
   nextRun,
@@ -129,11 +130,17 @@ export async function runDue(
 
 // One durable daily gate shared by both Worker inference and an authenticated
 // Vercel free-provider gateway. An owner cannot bypass it by switching hosts.
-export async function claimModelQuota(db: D1Database, uid: string) {
+export async function claimModelQuota(db: D1Database, uid: string, guest = false) {
   const day = new Date().toISOString().slice(0, 10);
-  const row = await db.prepare(
-    "INSERT INTO model_quota(uid,day,count) VALUES(?,?,1) ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<30 RETURNING count"
-  ).bind(uid,day).first();
+  // All accounts share the existing 30/day UTC ceiling; each guest is capped
+  // at 10. A guest grant is checked again inside the atomic quota statement.
+  const grant = guest ? " AND EXISTS(SELECT 1 FROM model_invites WHERE redeemed_uid=? AND revoked_at IS NULL)" : "";
+  const statement = db.prepare(
+    "INSERT INTO model_quota(uid,day,count) SELECT ?,?,1 WHERE " +
+    "(SELECT COALESCE(SUM(count),0) FROM model_quota WHERE day=?)<30" + grant +
+    " ON CONFLICT(uid,day) DO UPDATE SET count=count+1 WHERE count<? RETURNING count"
+  );
+  const row = await statement.bind(uid,day,day,...(guest ? [uid,10] : [30])).first();
   return !!row;
 }
 
@@ -162,21 +169,28 @@ export async function route(req: Request, env: Env, verify = identify) {
     if (path.startsWith("/automation/"))
       return await automationRoute(req, env.DB, uid, env.AUTOMATION_OWNER_UID, json);
     if (path.startsWith("/model/")) {
-      // The owner's provider keys are never exposed to other Firebase users.
-      if (!env.MODEL_OWNER_UID || uid !== env.MODEL_OWNER_UID) return json({error:"Model access is not enabled for this account."},403);
-      if (path === "/model/providers" && req.method === "GET") return json(configuredProviders(env));
-      if (path === "/model/budget" && req.method === "GET") return json(await openAIBudgetStatus(env, d1PaidBudget(env.DB,uid)));
+      if (["/model/access","/model/redeem","/model/invitations"].includes(path) || path.startsWith("/model/invitations/"))
+        return await invitationsRoute(req, env.DB, uid, env.MODEL_OWNER_UID, json);
+      const role = await modelRole(env.DB, uid, env.MODEL_OWNER_UID);
+      if (role === "none") return json({error:"Model access is not enabled for this account. Ask the administrator for an invitation."},403);
+      const guest = role === "guest";
+      // Guests may never use the owner's paid provider or configuration diagnostics.
+      const modelEnv = guest ? {...env,OPENAI_PAID_ENABLED:"false",OPENAI_API_KEY:undefined} : env;
+      if (path === "/model/diagnostics" && req.method === "GET")
+        return guest ? json({error:"Administrator access required."},403) : json(configuredProviders(env));
+      if (path === "/model/providers" && req.method === "GET") return json(configuredProviders(modelEnv));
+      if (path === "/model/budget" && req.method === "GET") return json(guest ? null : await openAIBudgetStatus(env, d1PaidBudget(env.DB,uid)));
       if (path === "/model/quota" && req.method === "POST") {
         try {
           if (!req.headers.get("Content-Type")?.startsWith("application/json")) throw Error();
           const input = await readBounded(req, 128);
           if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) throw Error();
         } catch { return json({error:"Invalid quota request."},400); }
-        const claimed = await claimModelQuota(env.DB, uid);
+        const claimed = await claimModelQuota(env.DB, uid, guest);
         return json({ claimed }, claimed ? 200 : 429);
       }
       if (path === "/model/chat" && req.method === "POST") {
-        const response = await modelChat(req, env, () => claimModelQuota(env.DB, uid), fetch, d1PaidBudget(env.DB,uid));
+        const response = await modelChat(req, modelEnv, () => claimModelQuota(env.DB, uid, guest), fetch, guest ? undefined : d1PaidBudget(env.DB,uid));
         return new Response(response.body,{status:response.status,headers:{...headers,"Content-Type":response.headers.get("Content-Type") || "application/json"}});
       }
       return json({error:"Unknown model route."},404);
