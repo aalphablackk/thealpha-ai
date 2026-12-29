@@ -146,3 +146,22 @@ existing Worker inference/paid ledger tests, Firebase path and other app tests
 are retained. Live Vercel build/runtime and real authenticated Worker use are
 separate acceptance gates; no production deploy or paid provider API calls
 were made.
+
+## Production packaging incident and repair
+
+After PR 16 merged, the Vercel production Node.js function logged
+`ERR_MODULE_NOT_FOUND` for `/var/task/worker/modelGateway.ts`.
+Vercel's [includeFiles setting](https://vercel.com/docs/project-configuration/vercel-json)
+now explicitly packages the module and its two TypeScript dependencies.
+The normal Worker proxy also avoids importing optional direct-provider
+code during function initialization; authenticated direct-provider requests
+load it lazily. An isolated runtime test checks this exact file closure,
+and a second test removes the optional files to verify normal proxy startup.
+No environment variable or paid-provider change is needed for this fix.
+
+The new build must still be deployed before retesting. An unauthenticated
+request to `/api/alpha?route=%2Fmodel%2Fproviders` with the configured app
+origin should return 401 when the server is configured, or structured 503
+if variables are missing, not a function invocation crash. 183 automated
+tests passed on Node 24; the real Node 26 Vercel runtime remains a hosted
+acceptance gate.

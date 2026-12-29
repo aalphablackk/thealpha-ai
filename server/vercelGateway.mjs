@@ -1,5 +1,3 @@
-import { configuredProviders, modelChat } from "../worker/modelGateway.ts";
-
 const error = (message, status) => Response.json({error: message}, {
   status, headers: {"Cache-Control":"no-store"},
 });
@@ -106,6 +104,9 @@ export async function vercelGateway(request, env, send = fetch) {
       const verified = await forward("/model/providers","GET");
       if (!verified.ok) return safeReply(verified);
       await verified.body?.cancel().catch(()=>{});
+      // The standard proxy needs no provider implementation at startup.
+      // Vercel explicitly includes the three TypeScript modules for this optional mode.
+      const { configuredProviders, modelChat } = await import("../worker/modelGateway.ts");
       const config = freeProviderConfig(env);
       if (path === "/model/providers") return Response.json(configuredProviders(config),{headers:{"Cache-Control":"no-store"}});
       if (path === "/model/budget") return Response.json(null,{headers:{"Cache-Control":"no-store"}});
