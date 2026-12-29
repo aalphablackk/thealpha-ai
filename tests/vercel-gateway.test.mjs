@@ -102,7 +102,8 @@ test("direct free environment gateway requires verified owner and shared D1 quot
 test("Worker quota route authenticates and shares the persistent 30/day gate atomically",async()=>{
   let count=0;
   const workerEnv={APP_ORIGIN:FBASE,FIREBASE_PROJECT_ID:"alpha",MODEL_OWNER_UID:"owner",DB:{
-    prepare(sql){assert.match(sql,/count<30 RETURNING count/);return {bind(uid,day){
+    prepare(sql){assert.match(sql,/SUM\(count\).*<30.*count<\? RETURNING count/);return {bind(uid,day,sharedDay,limit){
+      assert.equal(day,sharedDay);assert.equal(limit,30);
       assert.equal(uid,"owner");assert.match(day,/^\d{4}-\d{2}-\d{2}$/);
       return {first:async()=>++count<=30?{count}:null};}};}
   }};
@@ -187,7 +188,7 @@ test("hybrid free routing retains native Worker provider and prefers configured 
 test("owner-only diagnostic shows environment presence without disclosing credentials or model names", async()=>{
   const config={...env, ALPHA_VERCEL_FREE_PROVIDERS:"false",GROQ_API_KEY:"synthetic_secret",GROQ_MODEL:"private-model",GEMINI_API_KEY:"synthetic-key"};
   let calls=0;
-  const send=async(url)=>{calls++;assert.equal(url,WORKER+"/model/providers");return Response.json([{id:"openrouter",name:"Router",model:"worker-model"}]);};
+  const send=async(url)=>{calls++;assert.equal(url,WORKER+"/model/diagnostics");return Response.json([{id:"openrouter",name:"Router",model:"worker-model"}]);};
   assert.equal((await vercelGateway(req("/model/diagnostics","GET",undefined,{auth:null}),config,send)).status,401);
   assert.equal(calls,0);
   const blocked=await vercelGateway(req("/model/diagnostics"),config,async()=>Response.json({error:"denied"},{status:403}));

@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { AudioLines, BrainCircuit, ChevronLeft, Database, Link2, MessageSquare, ShieldCheck } from "lucide-react";
+import { AudioLines, BrainCircuit, ChevronLeft, Database, Link2, MessageSquare, ShieldCheck, Users } from "lucide-react";
 
 const categories = [
   { id: "models", title: "AI & models", description: "Choose your provider, routing and local AI.", icon: BrainCircuit },
@@ -7,6 +7,7 @@ const categories = [
   { id: "privacy", title: "Privacy", description: "Decide what stays on-device and what may use the cloud.", icon: ShieldCheck },
   { id: "memory", title: "Memory", description: "View, manage or delete the facts you choose to save.", icon: Database },
   { id: "tools", title: "Connected tools", description: "Manage public research, local files and the optional browser companion.", icon: Link2 },
+  { id: "invitations", title: "Invitations", description: "Invite trusted accounts and manage cloud AI access.", icon: Users },
   { id: "history", title: "Chat history", description: "Manage your conversation history.", icon: MessageSquare },
 ] as const;
 
@@ -15,12 +16,13 @@ export type SettingsCategory = typeof categories[number]["id"];
 export default function AssistantSettings({
   panels, onClose, modelName, privateMode,
 }: {
-  panels: Record<SettingsCategory, ReactNode>;
+  panels: Omit<Record<SettingsCategory, ReactNode>, "invitations"> & {invitations?: ReactNode};
   onClose: () => void;
   modelName: string;
   privateMode: boolean;
 }) {
   const [active, setActive] = useState<SettingsCategory>("models");
+  const visibleCategories = categories.filter(category=>category.id!=="invitations" || !!panels.invitations);
   const prefix = useId();
   const tabId = (id: SettingsCategory) => prefix + "-tab-" + id;
   const panelId = (id: SettingsCategory) => prefix + "-panel-" + id;
@@ -42,7 +44,7 @@ export default function AssistantSettings({
       </div>
       <div className="settings-layout">
         <nav className="settings-nav" role="tablist" aria-label="Settings categories">
-          {categories.map(({id,title,icon:Icon}, index) =>
+          {visibleCategories.map(({id,title,icon:Icon}, index) =>
             <button key={id} type="button" role="tab" id={tabId(id)}
               aria-selected={active === id} aria-controls={panelId(id)}
               tabIndex={active === id ? 0 : -1}
@@ -50,11 +52,11 @@ export default function AssistantSettings({
               onKeyDown={event => {
                 const offset = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 :
                   event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
-                const target = event.key === "Home" ? 0 : event.key === "End" ? categories.length - 1 :
-                  offset ? (index + offset + categories.length) % categories.length : -1;
+                const target = event.key === "Home" ? 0 : event.key === "End" ? visibleCategories.length - 1 :
+                  offset ? (index + offset + visibleCategories.length) % visibleCategories.length : -1;
                 if (target < 0) return;
                 event.preventDefault();
-                const next = categories[target].id;
+                const next = visibleCategories[target].id;
                 setActive(next);
                 document.getElementById(tabId(next))?.focus();
               }}>
@@ -63,7 +65,7 @@ export default function AssistantSettings({
           )}
         </nav>
         <div className="settings-panels">
-          {categories.map(({id,title,description}) =>
+          {visibleCategories.map(({id,title,description}) =>
             <section key={id} id={panelId(id)} role="tabpanel" aria-labelledby={tabId(id)}
               className="settings-panel" hidden={active !== id} tabIndex={active === id ? 0 : -1}>
               <header className="settings-section-heading">

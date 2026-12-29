@@ -238,3 +238,17 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
   successful refresh; Firebase/local gateways are unchanged.
 - 189 tests passed; unauthenticated, owner rejection and no-secret tests
   pass. Live owner check pending.
+
+## 2026-12-29 — invite-only cloud AI access
+
+- Added hashed single-use invitation creation and redemption, account
+  status, owner-only list/revoke, 24-hour expiry, and ten active grants/links.
+- Added owner Settings category and signed-in account confirmation, preserving
+  per-user Firebase storage and explicit routing consent.
+- Vercel and Worker enforce the same aggregate D1 gate and deny paid
+  provider/diagnostic access to guests. Fixed OpenAI availability helper
+  copy to reflect the actual provider list.
+- 193 automated tests, Worker typecheck and production build pass, including
+  real SQLite semantics and synthetic-auth gateway tests. The compiled
+  Chromium smoke is included; local Chromium executable is missing, so
+  actual browser rendering and live Firebase/Worker acceptance remain pending.

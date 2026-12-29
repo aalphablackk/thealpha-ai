@@ -28,6 +28,7 @@ import Core from "./Core";
 import ActivityPanel from "./ActivityPanel";
 import MarkdownReply from "./MarkdownReply";
 import AssistantSettings from "./AssistantSettings";
+import InvitationsPanel from "./InvitationsPanel";
 import {isNearLatest, latestScrollTop} from "./conversationScroll";
 import type { Backend } from "./firebase";
 import { useChatHistory } from "./useChatHistory";
@@ -68,7 +69,7 @@ import { speechChunks, markdownSpeechText } from "./speechChunks";
 import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, type RecognitionConstructor } from "./wakeWord";
 import {
   askProvider,
-  getProviders, getProviderDiagnostics, type ProviderDiagnostics,
+  getProviders, getProviderDiagnostics, type ProviderDiagnostics, getModelAccess, type ModelRole,
   getPaidBudget,
   type PaidBudgetStatus,
   type ProviderOption,
@@ -153,6 +154,7 @@ export default function Assistant({
   }, [backend, uid]);
   const pendingSchedules = useRef(new Map<string, TaskInput>());
   const [providers, setProviders] = useState<ProviderOption[]>([]);
+  const [modelRole,setModelRole] = useState<ModelRole>("none");
   const [providerDiagnostics, setProviderDiagnostics] = useState<ProviderDiagnostics | null>(null);
   const [providerStatus, setProviderStatus] = useState(
     "Checking configured providers…",
@@ -450,6 +452,7 @@ export default function Assistant({
   async function refreshProviders() {
     setProviderStatus("Checking configured providers…");
     setProviderDiagnostics(null);
+    void getModelAccess(backend).then(role=>{if(mounted.current)setModelRole(role);}).catch(()=>{if(mounted.current)setModelRole("none");});
     try {
       const next = await getProviders(backend);
       if (!mounted.current) return;
@@ -464,11 +467,11 @@ export default function Assistant({
       publicContext.clear();publicCallContext.clear();
       setProviderStatus(
         next.length
-          ? "Automatic uses configured free providers only. Remember automatic routing once; OpenAI must be chosen manually."
+          ? "Automatic uses configured free providers only. Remember automatic routing once."+ (next.some(p=>p.paid) ? " Paid OpenAI requires manual selection." : "")
           : "No cloud provider configured. Local models and commands still work.",
       );
     } catch (e) {
-      if (mounted.current) setProviderStatus((e as Error).message);
+      if (mounted.current) {setProviders([]);setProviderStatus((e as Error).message);}
     }
   }
   function dismissAlarm() {
@@ -1919,6 +1922,7 @@ export default function Assistant({
           modelName={provider ? providerName(provider) : engine ? "On-device AI" : "Local commands"}
           privateMode={privateMode}
           panels={{
+            invitations: modelRole==="owner" ? <InvitationsPanel backend={backend}/> : undefined,
             models: <>
               <div className="settings-card">
           <h4>Cloud provider</h4>
@@ -1961,7 +1965,7 @@ export default function Assistant({
           </label>
           <small role="status">{providerStatus}</small>
           <small>{providers.length ? "Connected: " + providers.map(p => p.name).join(", ") : "No provider connection verified yet."}</small>
-          <small>For Vercel keys, enable ALPHA_VERCEL_FREE_PROVIDERS and set both the key and model ID. Never paste keys here.</small>
+          {modelRole==="owner" && <small>For Vercel keys, enable ALPHA_VERCEL_FREE_PROVIDERS and set both the key and model ID. Never paste keys here.</small>}
           {providerDiagnostics && <details className="provider-diagnostics">
             <summary>Why is a provider missing?</summary>
             <p>Vercel free-provider mode: <strong>{providerDiagnostics.directEnabled ? "Enabled" : "Disabled (Worker providers only)"}</strong></p>

@@ -1452,3 +1452,12 @@ pre {
 /* Keep the checkbox and its help copy in separate correctly sized columns. */
 .assistant-settings .free-routing-copy {display:block;min-width:0;grid-column:2;overflow-wrap:anywhere;}
 .assistant-settings .free-routing-copy small {display:block;margin-top:5px;line-height:1.5;}
+
+/* Invitations use the existing settings card language. */
+.invitation-panel label { display: grid; gap: .5rem; }
+.invitation-panel input { width: 100%; min-width: 0; }
+.invitation-link { display: grid; gap: .65rem; }
+.invitation-record { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .8rem; padding: .8rem 0; border-top: 1px solid rgba(148,163,184,.2); }
+.invitation-record div { display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
+.invitation-record small { display: block; }
+.invitation-login .gate { grid-column: 1 / -1; max-width: 30rem; margin: auto; width: 100%; }

@@ -209,3 +209,13 @@ availability. Only the Firebase owner can query it; no key/model values,
 provider requests or quota claims are made. No new authentication or
 environment variables are required. 189 automated tests and builds pass;
 live authenticated diagnostics remains an owner acceptance check.
+
+## Invite-only multi-account model access
+
+The configured administrator has a new Settings → Invitations section.
+Single-use links expire unredeemed in 24 hours and grants can be revoked.
+Guests only receive free provider access; paid OpenAI, diagnostics and
+owner automations remain owner-only, with separate Firebase user data.
+The existing shared request quota is now global (30/day, guests 10/day).
+The additive D1 migration must be applied before the Worker production
+deployment. See [invitation rollout](MODEL-INVITATIONS.md).
