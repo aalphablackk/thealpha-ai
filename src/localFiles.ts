@@ -42,11 +42,16 @@ function pathParts(path: string) {
   return parts;
 }
 export function localFileIntent(input: string): LocalCommand | null {
-  const q = input.trim();
+  const q = input.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?=(?:find|read|list|show|check|search|disconnect)\b)/i, "");
   if (/^(\/local(?: help)?|local files|show local files|check my local files)$/i.test(q))
     return {kind: /^\/(?:local)(?: help)?$/i.test(q) ? "help" : "list"};
-  if (/^\/local list$/i.test(q)) return {kind: "list"};
-  if (/^\/local disconnect$/i.test(q)) return {kind: "disconnect"};
+  if (/^(?:\/local list|list (?:my )?local files|show (?:the )?files in (?:my |the )?local folder|what(?: is|[’']s) in (?:my |the )?local folder\??)$/i.test(q)) return {kind: "list"};
+  if (/^(?:\/local disconnect|disconnect (?:my |the )?local folder)$/i.test(q)) return {kind: "disconnect"};
+  if (/^(?:can you access (?:my )?(?:local )?(?:computer|machine|files)|how (?:do i|can i) connect (?:my )?local folder)\??$/i.test(q)) return {kind: "help"};
+  const search = q.match(/^search (?:my |the )?local folder for (.+)$/i);
+  if (search) return {kind:"find",value:search[1].trim()};
+  const preview = q.match(/^read (.+) from (?:my |the )?local folder$/i);
+  if (preview) return {kind:"read",value:preview[1].trim()};
   const match = q.match(/^\/local (find|read)\s+(.+)$/i) ??
     q.match(/^(find|read) local file(?:s)?\s+(.+)$/i);
   if (match) return {kind: match[1].toLowerCase() as "find" | "read", value: match[2].trim()};
@@ -54,7 +59,7 @@ export function localFileIntent(input: string): LocalCommand | null {
   return /^\/local\b/i.test(q) ? {kind: "help"} : null;
 }
 
-export const LOCAL_FILE_HELP = "Connect one folder in Settings → Connected tools → Local files. Then use /local list, /local find README, /local read README.md, or /local disconnect. Only supported text files from the selected folder can be previewed. Results stay in this session; no automatic upload, editing or execution.";
+export const LOCAL_FILE_HELP = "Connect one folder in Settings → Connected tools → Local files. Then say “List my local files”, “Search my local folder for README”, “Read README.md from my local folder”, or “Disconnect my local folder”. Slash commands /local list, /local find, /local read and /local disconnect also work. Only supported text files from the selected folder can be previewed. Results stay in this session; no automatic upload, editing or execution.";
 
 export function createLocalFiles(picker?: FolderPicker) {
   let root: LocalDirectory | null = null;
