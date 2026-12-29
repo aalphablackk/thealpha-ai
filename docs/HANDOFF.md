@@ -217,5 +217,4 @@ Single-use links expire unredeemed in 24 hours and grants can be revoked.
 Guests only receive free provider access; paid OpenAI, diagnostics and
 owner automations remain owner-only, with separate Firebase user data.
 The existing shared request quota is now global (30/day, guests 10/day).
-The additive D1 migration must be applied before the Worker production
-deployment. See [invitation rollout](MODEL-INVITATIONS.md).
+The first explicit owner invitation creation initializes the additive D1 schema if needed; an optional SQL migration is included. See [invitation rollout](MODEL-INVITATIONS.md).

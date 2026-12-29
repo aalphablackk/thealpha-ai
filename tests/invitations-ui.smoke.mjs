@@ -13,7 +13,7 @@ import { vercelGateway } from "../server/vercelGateway.mjs";
 const dir=await mkdtemp(join(tmpdir(),"alpha-invites-ui-"));
 const sql=new DatabaseSync(":memory:");
 sql.exec(await readFile(new URL("../worker/schema.sql",import.meta.url),"utf8"));
-const DB={prepare(query){const stmt=sql.prepare(query);return {all:async()=>({results:stmt.all()}),bind(...args){return {first:async()=>stmt.get(...args)??null};}};}};
+const DB={prepare(query){const stmt=sql.prepare(query);return {run:async()=>stmt.run(),all:async()=>({results:stmt.all()}),bind(...args){return {first:async()=>stmt.get(...args)??null};}};}};
 const app="https://alpha.example",worker="https://alpha.test.workers.dev";
 let browser;
 try{

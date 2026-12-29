@@ -8,10 +8,11 @@ import { vercelGateway } from "../server/vercelGateway.mjs";
 const origin="https://thealpha--ai.web.app";
 const app="https://thealpha-ai.vercel.app";
 const url="https://alpha.test.workers.dev";
-function setup(){
+function setup(legacy=false){
   const sqlite=new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../worker/schema.sql",import.meta.url),"utf8"));
-  const DB={prepare(sql){const statement=sqlite.prepare(sql);return {all:async()=>({results:statement.all()}),bind(...args){return {
+  const schema=readFileSync(new URL("../worker/schema.sql",import.meta.url),"utf8");
+  sqlite.exec(legacy?schema.split("-- Single-use model invitations")[0]:schema);
+  const DB={prepare(sql){const statement=sqlite.prepare(sql);return {run:async()=>statement.run(),all:async()=>({results:statement.all()}),bind(...args){return {
     first:async()=>statement.get(...args)??null,
     all:async()=>({results:statement.all(...args)}),
     run:async()=>statement.run(...args),
@@ -88,4 +89,18 @@ test("Vercel serves invitation endpoints through authenticated Worker and gates 
   assert.deepEqual(list.map(p=>p.id),["groq","gemini"]);
   assert.equal((await vercelGateway(request("/model/diagnostics"),env,fetcher)).status,403);
   assert.equal((await vercelGateway(request("/model/invitations"),env,fetcher)).status,403);
+});
+
+ test("first explicit owner creation initializes invitation schema without touching existing quota",async()=>{
+  const {sqlite,call,invite}=setup(true);
+  sqlite.prepare("INSERT INTO model_quota(uid,day,count) VALUES(?,?,?)").run("owner",new Date().toISOString().slice(0,10),7);
+  const hasTable=()=>!!sqlite.prepare("SELECT name FROM sqlite_master WHERE name='model_invites'").get();
+  assert.equal(hasTable(),false);
+  assert.equal((await call("guest","/model/invitations","POST",{label:"No"})).status,403);
+  assert.deepEqual(await (await call("owner","/model/invitations")).json(),[]);
+  assert.equal(hasTable(),false,"read and guest calls never migrate");
+  const invitation=await invite();
+  assert.equal(hasTable(),true);
+  assert.equal(sqlite.prepare("SELECT count FROM model_quota").get().count,7);
+  assert.equal((await call("guest","/model/redeem","POST",{token:invitation.token})).status,200);
 });

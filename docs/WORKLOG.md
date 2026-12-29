@@ -248,7 +248,8 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
 - Vercel and Worker enforce the same aggregate D1 gate and deny paid
   provider/diagnostic access to guests. Fixed OpenAI availability helper
   copy to reflect the actual provider list.
-- 193 automated tests, Worker typecheck and production build pass, including
+- 194 automated tests, Worker typecheck and production build pass, including
   real SQLite semantics and synthetic-auth gateway tests. The compiled
   Chromium smoke is included; local Chromium executable is missing, so
   actual browser rendering and live Firebase/Worker acceptance remain pending.
+- On the first explicit administrator create action, initialize the additive invitation table/indexes if missing; legacy SQLite test confirms existing quota rows remain unchanged.

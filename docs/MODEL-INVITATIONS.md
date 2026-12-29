@@ -32,9 +32,7 @@ OpenAI, existing owner-only automation, secret values, or another user's data.
 
 ## Production rollout (existing Worker and database only)
 
-Before deploying the new Worker, apply the additive migration to the
-existing `alpha-careers` D1 database. It only adds a table and indexes; no
-existing rows, credentials, rules, or service bindings need to change.
+The first explicit administrator **Create invitation link** action can initialize the additive schema on the existing `alpha-careers` D1 binding. No GET or guest action creates tables. The migration adds a table and indexes only; no existing rows, credentials, rules, or service bindings need to change. Operators can optionally apply the SQL in advance:
 
 - Cloudflare Dashboard → Workers & Pages → D1 → the existing database →
   Console: execute the statements in
@@ -46,10 +44,10 @@ existing rows, credentials, rules, or service bindings need to change.
   npx wrangler@4 d1 execute alpha-careers --remote --file worker/migrations/2026-12-29-model-invitations.sql --config worker/wrangler.json
   ```
 
-Verify the table exists. Deploy the Worker from its existing
+Deploy the Worker from its existing
 `deploy/cloudflare-phase-7` production branch, then the Vercel frontend
 from main. Keep `ALPHA_VERCEL_FREE_PROVIDERS=true` if the already-configured
-Vercel free models are desired. No new environment variables are required.
+Vercel free models are desired. No new environment variables are required. After first creation, verify the table exists and the invitation is listed.
 An old Worker will not support invitation management; don't mistake the
 automatic Vercel build for a successful Worker migration.
 
@@ -66,7 +64,7 @@ automatic Vercel build for a successful Worker migration.
   the pending token only in tab session storage until accepted/dismissed.
   Server stores only the token digest. Generated link appears once.
 
-Tests use SQLite with the same schema and the actual Worker/Vercel handlers,
+Tests also check creation against the legacy schema without changing existing quota counts. Tests use SQLite with the same schema and the actual Worker/Vercel handlers,
 synthetic authentication, fake provider configuration, and no paid calls.
 Rollback by redeploying the previous Worker/frontend revisions; the additive
 table can remain in place. Never drop the existing model quota or user data.
