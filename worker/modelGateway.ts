@@ -9,7 +9,8 @@ export const providers = {
   openrouter: { name: "OpenRouter (free)", url: "https://openrouter.ai/api/v1/chat/completions", key: "OPENROUTER_API_KEY", model: "OPENROUTER_MODEL" },
 } as const;
 export type Provider = keyof typeof providers;
-export type ModelEnv = Partial<Record<"GROQ_API_KEY" | "GROQ_MODEL" | "GEMINI_API_KEY" | "GEMINI_MODEL"
+type NativeWorkersAI = { run(model: string, inputs: { messages: Array<{role: "system" | "user" | "assistant"; content: string}>; max_tokens: number; stream: true }): Promise<unknown> };
+export type ModelEnv = { AI?: NativeWorkersAI } & Partial<Record<"GROQ_API_KEY" | "GROQ_MODEL" | "GEMINI_API_KEY" | "GEMINI_MODEL"
   | "CLOUDFLARE_ACCOUNT_ID" | "CLOUDFLARE_API_TOKEN" | "CLOUDFLARE_MODEL" | "CLOUDFLARE_FREE_PLAN_CONFIRMED"
   | "OPENROUTER_API_KEY" | "OPENROUTER_MODEL"
   | "OPENAI_PAID_ENABLED" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_MONTHLY_BUDGET_USD", string>>;
@@ -21,6 +22,10 @@ const system = "You are The Alpha AI, a personal assistant. Respond to greetings
 function configuredModel(id: Provider, env: ModelEnv) {
   const spec = providers[id];
   const key = env[spec.key]?.trim(), model = env[spec.model]?.trim();
+  // A Workers AI binding authenticates within Cloudflare. Never require a REST API token for this route.
+  if (id === "cloudflare" && env.CLOUDFLARE_FREE_PLAN_CONFIRMED === "true" && model === "@cf/openai/gpt-oss-20b" && typeof env.AI?.run === "function") {
+    return {key: "", model, url: "", native: true};
+  }
   if (!key || !model || (id !== "cloudflare" && !validModel(model))) return null;
   let url: string = spec.url;
   if (id === "cloudflare") {
@@ -33,7 +38,7 @@ function configuredModel(id: Provider, env: ModelEnv) {
   }
   if (id === "openai" && (env.OPENAI_PAID_ENABLED !== "true" || !isOpenAIModel(model) || !monthlyLimit(env.OPENAI_MONTHLY_BUDGET_USD))) return null;
   if (id === "openrouter" && model !== "openrouter/free" && !/^[a-z0-9._-]+\/[a-z0-9._-]+:free$/i.test(model)) return null;
-  return {key, model, url};
+  return {key, model, url, native: false};
 }
 export function configuredProviders(env: ModelEnv) {
   return (Object.keys(providers) as Provider[]).flatMap(id => {
@@ -96,10 +101,21 @@ export async function modelChat(request: Request, env: ModelEnv, claimQuota: () 
   try { input = parseModelRequest(await readBounded(request)); } catch { return error("Invalid or oversized conversation.", 400); }
   const config = configuredModel(input.provider, env);
   if (!config) return error("This provider is not configured with an approved model and plan safeguards. Check settings.", 503);
-  const {key, model, url} = config;
+  const {key, model, url, native} = config;
   try {
     if (!await claimQuota()) return error("Alpha's daily model request limit is reached. No paid fallback.", 429);
   } catch { return error("Model budget is unavailable. No request was sent.", 503); }
+  // The same owner authorization and durable daily quota gate the native binding.
+  if (native) {
+    if (request.signal.aborted) return error("Reply cancelled.", 499);
+    try {
+      const stream = await env.AI!.run(model, {messages: [{role: "system", content: system}, ...input.messages], max_tokens: 4096, stream: true});
+      if (!(stream instanceof ReadableStream)) return error("Workers AI did not return a response stream.", 502, true);
+      return new Response(stream, {headers: {"Content-Type": "text/event-stream", "Cache-Control": "no-store"}});
+    } catch {
+      return error("Free Workers AI is unavailable or its quota has been reached. Try later.", 503, true);
+    }
+  }
   let charge: BudgetCharge | null = null;
   if (input.provider === "openai") {
     const limit = monthlyLimit(env.OPENAI_MONTHLY_BUDGET_USD);
