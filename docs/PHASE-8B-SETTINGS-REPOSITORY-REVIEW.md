@@ -52,3 +52,25 @@ Private repository authorization, secure file and connector integrations,
 approved execution/editing and broader background workflows are distinct
 capabilities, not unlocked just by changing the conversational model. They
 require separate scoped implementations and acceptance tests.
+
+## Follow-up: branch-aware review
+
+After verifying a repository, say "Show branches" to list the first 12 public
+branches and then "Review branch feature/checkout" (use the actual name).
+"Check that whole repo" now retains the selected branch. An explicit
+`Audit public repo owner/repository on branch feature/checkout` also works.
+The branch list and review remain separate approved, read-only tools. The app
+will not silently substitute the default branch for a missing branch, and a
+commit is resolved again when the review runs. Additional safe public
+entrypoints under public/js are inspected within the six-file bound.
+
+Actual requests verified that luxury-wig has three public branches: main,
+feature/firebase-integration, and preview/luxury-portrait-rail. The Firebase
+branch review pinned a8a1876977c390c8d65fc6a9a477aa41e76e6bc3 and found 89 file
+paths, 18 conventional test paths, and six selected files including
+public/index.html, public/js/bag.js, and public/js/accounts.js. This explains
+why the documentation-only default branch cannot represent the complete project.
+
+Follow-up verification: 170 automated tests, Worker typecheck, production
+build and compiled DOM smoke passed, including branch list, selection and
+follow-up. No changes to deployment commands or backend.
