@@ -149,3 +149,14 @@ updated Worker with the shared owner-only durable quota endpoint. Firebase
 Hosting and ordinary local development remain available. Natural local-file
 commands now work without a slash; actual local access stays read-only and
 session-only. No real deployment, paid call or main merge.
+
+## Phase 10 runtime packaging fix (production incident)
+
+The owner merged the Phase 10 stack in PR 16; Vercel then reported
+ERR_MODULE_NOT_FOUND for worker/modelGateway.ts in the deployed function.
+The function now explicitly includes the three provider-module sources and
+loads them only in authenticated optional direct-provider mode. The default
+Worker proxy does not depend on loading them at cold start. No database,
+Firebase identity, environment secret or provider entitlement is changed.
+183 tests with two isolated package tests, typechecks and build passed.
+Live Vercel redeployment and unauthenticated/authenticated smoke remain separate.
