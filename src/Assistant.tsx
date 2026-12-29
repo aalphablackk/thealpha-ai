@@ -68,7 +68,7 @@ import { speechChunks, markdownSpeechText } from "./speechChunks";
 import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, type RecognitionConstructor } from "./wakeWord";
 import {
   askProvider,
-  getProviders,
+  getProviders, getProviderDiagnostics, type ProviderDiagnostics,
   getPaidBudget,
   type PaidBudgetStatus,
   type ProviderOption,
@@ -153,6 +153,7 @@ export default function Assistant({
   }, [backend, uid]);
   const pendingSchedules = useRef(new Map<string, TaskInput>());
   const [providers, setProviders] = useState<ProviderOption[]>([]);
+  const [providerDiagnostics, setProviderDiagnostics] = useState<ProviderDiagnostics | null>(null);
   const [providerStatus, setProviderStatus] = useState(
     "Checking configured providers…",
   );
@@ -448,10 +449,14 @@ export default function Assistant({
   }
   async function refreshProviders() {
     setProviderStatus("Checking configured providers…");
+    setProviderDiagnostics(null);
     try {
       const next = await getProviders(backend);
       if (!mounted.current) return;
       setProviders(next);
+      void getProviderDiagnostics(backend).then(value => {
+        if (mounted.current) setProviderDiagnostics(value);
+      }).catch(() => {});
       if (next.some(p=>p.id==="openai")) void refreshPaidBudget();
       else {setPaidBudget(null);setPaidBudgetUnavailable(false);}
       consented.current.clear();
@@ -1957,6 +1962,15 @@ export default function Assistant({
           <small role="status">{providerStatus}</small>
           <small>{providers.length ? "Connected: " + providers.map(p => p.name).join(", ") : "No provider connection verified yet."}</small>
           <small>For Vercel keys, enable ALPHA_VERCEL_FREE_PROVIDERS and set both the key and model ID. Never paste keys here.</small>
+          {providerDiagnostics && <details className="provider-diagnostics">
+            <summary>Why is a provider missing?</summary>
+            <p>Vercel free-provider mode: <strong>{providerDiagnostics.directEnabled ? "Enabled" : "Disabled (Worker providers only)"}</strong></p>
+            {providerDiagnostics.diagnostics.map(row => <div key={row.id}>
+              <strong>{row.id === "groq" ? "Groq" : row.id === "gemini" ? "Gemini" : "OpenRouter"}</strong>
+              <small>Vercel key: {row.keyPresent ? "Found" : "Missing"} · Model ID: {row.modelPresent ? "Found" : "Missing"} · Worker: {row.workerConfigured ? "Configured" : "Not configured"}</small>
+              <small>{!providerDiagnostics.directEnabled ? "Vercel keys ignored until free-provider mode is enabled." : !row.validPair ? "Missing or invalid key/model configuration." : "Vercel pair detected; actual provider availability still requires a request."}</small>
+            </div>)}
+          </details>}
           {providers.some(p=>p.id==="openai") && <div className="paid-budget">
             <strong>Optional OpenAI API · estimated monthly usage</strong>
             {paidBudget ? <>

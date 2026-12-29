@@ -38,6 +38,22 @@ export async function getProviders(backend: Backend | null): Promise<ProviderOpt
   if (!Array.isArray(data)) throw Error("Invalid provider list.");
   return data.filter(x => x && typeof x.id === "string" && typeof x.name === "string" && typeof x.model === "string");
 }
+export type ProviderDiagnostics = {
+  directEnabled: boolean;
+  diagnostics: Array<{ id: "groq" | "gemini" | "openrouter"; keyPresent: boolean;
+    modelPresent: boolean; validPair: boolean; workerConfigured: boolean }>;
+};
+export async function getProviderDiagnostics(backend: Backend | null): Promise<ProviderDiagnostics | null> {
+  if (endpoint() !== VERCEL_PROXY) return null;
+  const response = await request("/diagnostics", backend, {signal: AbortSignal.timeout(10000)});
+  const data = await response.json();
+  if (typeof data?.directEnabled !== "boolean" || !Array.isArray(data.diagnostics) ||
+      data.diagnostics.length !== 3 || new Set(data.diagnostics.map((row:any)=>row.id)).size !== 3 ||
+      !data.diagnostics.every((row:any)=>row && ["groq","gemini","openrouter"].includes(row.id) &&
+        ["keyPresent","modelPresent","validPair","workerConfigured"].every(key=>typeof row[key]==="boolean")))
+    throw Error("Provider diagnostics unavailable.");
+  return data;
+}
 export async function getPaidBudget(backend: Backend | null): Promise<PaidBudgetStatus | null> {
   const res = await request("/budget",backend,{signal:AbortSignal.timeout(10000)});
   const data = await res.json();

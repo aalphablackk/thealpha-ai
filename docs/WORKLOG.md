@@ -228,3 +228,13 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
   grid column. Wrapped title and note into the same second grid cell,
   with helper text and actual configured names on separate readable lines.
   Build/typechecks pass; real browser visual test not yet done.
+
+## 2026-12-29 — configuration diagnosis in app
+
+- Added Vercel-only owner-verified GET /model/diagnostics, returning boolean
+  presence/validation status for three direct-provider pairs and Worker
+  availability. Never leaks values, runs inference or consumes quota.
+- AI & models expands the result under "Why is a provider missing?" after
+  successful refresh; Firebase/local gateways are unchanged.
+- 189 tests passed; unauthenticated, owner rejection and no-secret tests
+  pass. Live owner check pending.

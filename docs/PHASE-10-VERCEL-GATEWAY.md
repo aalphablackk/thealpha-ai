@@ -201,3 +201,16 @@ in that account; provider availability is not guaranteed by the app.
 The direct-mode toggle remains explicit. The settings panel now lists
 connected provider names and uses a proper wide help-copy column.
 188 tests passed; the actual visual rendering is awaiting review.
+
+## Owner-only configuration diagnostics
+
+In AI & models, after checking providers, expand **Why is a provider missing?**
+The signed-in owner sees whether Vercel direct free mode is enabled, whether
+each Groq/Gemini/OpenRouter key and model ID exists, whether the pair passes
+local configuration checks, and whether the corresponding Worker provider
+is configured. Values are never returned. No provider calls or quota
+claims are made by diagnostics. A detected pair is not evidence of an active
+free-tier entitlement or successful inference; verify with an ordinary chat.
+The route first authenticates via the existing Worker provider endpoint.
+189 tests passed, including denial for unauthenticated and non-owner
+requests and no secret/model value disclosure.

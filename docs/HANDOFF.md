@@ -200,3 +200,12 @@ the old Worker-only interface. Settings note layout corrected after a
 user screenshot. 188 tests, typechecks and build passed. Worker quota
 patch is on the existing deployment branch; verify live deploy and
 authenticated model requests without enabling any billing.
+
+## Owner-only provider configuration status
+
+Vercel AI & models now includes a collapsible diagnostic view of server
+key/model presence, valid-pair status, direct-mode flag and Worker provider
+availability. Only the Firebase owner can query it; no key/model values,
+provider requests or quota claims are made. No new authentication or
+environment variables are required. 189 automated tests and builds pass;
+live authenticated diagnostics remains an owner acceptance check.

@@ -16,7 +16,7 @@ function httpsOrigin(value, worker = false) {
   return url.origin;
 }
 function allowedRoute(path, method) {
-  if (["/model/providers","/model/budget","/feed"].includes(path)) return method === "GET";
+  if (["/model/providers","/model/budget","/model/diagnostics","/feed"].includes(path)) return method === "GET";
   if (path === "/model/chat") return method === "POST";
   if (path === "/me") return ["GET","PUT","DELETE"].includes(method);
   if (path === "/automation/tasks") return ["GET","POST"].includes(method);
@@ -99,6 +99,25 @@ export async function vercelGateway(request, env, send = fetch) {
     body:payload,
   });
   try {
+    // This one owner-only diagnostic reports configuration presence, never
+    // actual secrets, model identifiers, tokens or environment values.
+    if (path === "/model/diagnostics") {
+      const verified = await forward("/model/providers","GET");
+      if (!verified.ok) return safeReply(verified);
+      const workerProviders = await verified.json();
+      if (!Array.isArray(workerProviders)) return error("Worker provider list unavailable.",502);
+      const directEnabled = env.ALPHA_VERCEL_FREE_PROVIDERS === "true";
+      const { configuredProviders } = await import("../worker/modelGateway.ts");
+      const direct = configuredProviders(freeProviderConfig({...env, ALPHA_VERCEL_FREE_PROVIDERS:"true"}));
+      const present = value => typeof value === "string" && value.trim().length > 0;
+      const diagnostics = ["groq","gemini","openrouter"].map(id => ({
+        id, keyPresent: present(env[id.toUpperCase()+"_API_KEY"]),
+        modelPresent: present(env[id.toUpperCase()+"_MODEL"]),
+        validPair: direct.some(provider => provider.id === id),
+        workerConfigured: workerProviders.some(provider => provider?.id === id && !provider.paid),
+      }));
+      return Response.json({directEnabled, diagnostics}, {headers:{"Cache-Control":"no-store"}});
+    }
     if (env.ALPHA_VERCEL_FREE_PROVIDERS === "true" && path.startsWith("/model/")) {
       // The Worker still verifies the Firebase token and exact MODEL_OWNER_UID.
       // No owner/provider information is inferred from client metadata.
