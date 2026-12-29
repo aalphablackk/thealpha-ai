@@ -5,7 +5,7 @@ import { automationClient, automationOrigin } from "./client";
 import { parseTaskInput, MINUTE, MAX_TASKS, publicRepo,
   type TaskInput, type DurableTask, type TaskAction, type TaskKind } from "./tasks";
 
-const origin = automationOrigin(import.meta.env.VITE_CAREER_WORKER_URL?.trim());
+const origin = automationOrigin(import.meta.env.VITE_CAREER_WORKER_URL?.trim(), import.meta.env.VITE_VERCEL_PROXY === "true");
 
 function time(at: number | null) {
   return at === null ? "Not yet" : new Date(at).toLocaleString();

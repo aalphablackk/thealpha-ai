@@ -159,3 +159,19 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
 - Vercel frontend setup notes retain the authenticated Worker and document
   server-only key rules. No backend migration, deployed testing, merge, or
   paid calls performed.
+
+## 2026-12-29 — Vercel gateway and conversational file intents
+
+- Added an actual same-origin Vercel Node function with fixed browser service
+  route, exact origin and Bearer header checks, allowlisted Worker operations,
+  bounded request bodies, no redirects and no-store streaming.
+- Default proxy preserves the existing owner-authenticated Worker, paid ledger
+  and durable automation. Optional Vercel-side free-provider keys only use
+  free gateway configuration and the same Worker D1 quota gate. No in-memory
+  substitute or fallback to paid providers in direct mode.
+- Added explicit conversational local-folder listing, filename search and
+  preview intents without sending local content to a model.
+- Seven new tests; 181 automated tests, frontend/Worker typechecks and build
+  passed. Vercel live deployment, account sign-in, real provider calls and real
+  local picker remain acceptance gates. No provider charges or production
+  hosting writes made.

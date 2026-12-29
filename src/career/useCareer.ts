@@ -1,3 +1,4 @@
+import { serviceOrigin, serviceUrl } from "../serviceEndpoint";
 import { getApp } from "firebase/app";
 import { useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
@@ -12,18 +13,7 @@ import {
 } from "./search";
 
 const endpoint = import.meta.env.VITE_CAREER_WORKER_URL?.trim();
-function serviceOrigin() {
-  if (!endpoint) return "";
-  try {
-    const url = new URL(endpoint);
-    if (url.protocol === "https:" && url.origin === endpoint.replace(/\/$/, ""))
-      return url.origin;
-  } catch {
-    /* never attach credentials to an invalid URL */
-  }
-  return "";
-}
-const origin = serviceOrigin();
+const origin = serviceOrigin(endpoint, import.meta.env.VITE_VERCEL_PROXY === "true");
 async function request<T>(
   user: User,
   path: string,
@@ -31,7 +21,7 @@ async function request<T>(
   profile?: Profile,
 ): Promise<T> {
   if (!origin) throw Error("Missing search service.");
-  const response = await fetch(origin + path, {
+  const response = await fetch(serviceUrl(origin, path), {
     method,
     redirect: "error",
     credentials: "omit",

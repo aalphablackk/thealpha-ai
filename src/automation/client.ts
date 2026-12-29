@@ -1,24 +1,20 @@
+import { VERCEL_PROXY, serviceOrigin, serviceUrl } from "../serviceEndpoint.ts";
 import type { DurableTask, TaskAction, TaskInput } from "./tasks.ts";
 
-export function automationOrigin(value: string | undefined): string {
-  if (!value) return "";
-  try {
-    const url = new URL(value);
-    if (url.protocol === "https:" && url.origin === value.replace(/\/$/, "")) return url.origin;
-  } catch { /* never attach auth to an unvalidated URL */ }
-  return "";
+export function automationOrigin(value: string | undefined, proxy = false): string {
+  return serviceOrigin(value, proxy);
 }
 
 export function automationClient(
   origin: string, getToken: () => Promise<string>, send = fetch,
 ) {
-  if (!origin || automationOrigin(origin) !== origin) throw Error("Automation service is not configured.");
+  if (!origin || (origin !== VERCEL_PROXY && automationOrigin(origin) !== origin)) throw Error("Automation service is not configured.");
   async function request<T>(path: string, method = "GET", body?: unknown, cancellation?: AbortSignal): Promise<T> {
     const signal = cancellation ? AbortSignal.any([cancellation, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
     signal.throwIfAborted();
     const token = await getToken();
     signal.throwIfAborted();
-    const response = await send(origin + "/automation/tasks" + path, {
+    const response = await send(serviceUrl(origin, "/automation/tasks" + path), {
       method, redirect: "error", credentials: "omit", cache: "no-store",
       signal,
       headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },

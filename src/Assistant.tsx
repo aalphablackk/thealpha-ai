@@ -141,7 +141,7 @@ export default function Assistant({
     [history, expand] = useState(false);
   const [activities, setActivities] = useState(false);
   const automationService = useMemo(() => {
-    const origin = automationOrigin(import.meta.env.VITE_CAREER_WORKER_URL?.trim());
+    const origin = automationOrigin(import.meta.env.VITE_CAREER_WORKER_URL?.trim(), import.meta.env.VITE_VERCEL_PROXY === "true");
     if (!backend || uid === "demo" || !origin) return null;
     return automationClient(origin, async () => {
       const owner = backend.auth.currentUser;
