@@ -38,8 +38,9 @@ import BrowserCompanionPanel from "./BrowserCompanionPanel";
 import LocalFilesPanel from "./LocalFilesPanel";
 import {createLocalFiles, localFileIntent, LOCAL_FILE_HELP} from "./localFiles";
 import { browserIntent, browserDestination, createCompanionClient, type BrowserPreview } from "./browserCompanion";
-import { makeMemory, memoryIntent, matchingFacts, localMemoryContext } from "./memory";
+import { makeMemory, memoryIntent, matchingFacts } from "./memory";
 import { createPublicConversation } from "./publicConversation";
+import { createLocalConversation, personalIntent, personalAnswer } from "./personalConversation";
 import { createToolRegistry, formatResearch } from "./toolRegistry";
 import { githubResearch } from "./githubResearch";
 import { githubProfileResearch } from "./githubProfileResearch";
@@ -197,6 +198,13 @@ export default function Assistant({
   }
   const [publicContext] = useState(createPublicConversation);
   const [publicCallContext] = useState(createPublicConversation);
+  const [privateLocalContext] = useState(createLocalConversation);
+  const [privateLocalCallContext] = useState(createLocalConversation);
+  const memoryRevision = JSON.stringify([memory.enabled, memory.ready, memory.facts]);
+  useEffect(() => {
+    privateLocalContext.clear();
+    privateLocalCallContext.clear();
+  }, [memoryRevision, privateLocalContext, privateLocalCallContext]);
   const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
   const githubContext = useRef(emptyGitHubContext());
   const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubBranches(), githubMergeReview(), githubAuditResearch(), githubResearch(), referenceResearch(), paperResearch()]));
@@ -282,6 +290,7 @@ export default function Assistant({
         setCall(active);
         if (!active) {
           publicCallContext.clear();
+          privateLocalCallContext.clear();
           callTurns.current = [];
           sharedCallTurns.current.clear();
           lastCallAnswer.current = null;
@@ -727,6 +736,7 @@ export default function Assistant({
         return;
       }
       llm.current = e;
+      privateLocalContext.clear(); privateLocalCallContext.clear();
       setEngine(e);
       consented.current.clear();
       paidCallApproved.current = false;
@@ -846,7 +856,28 @@ export default function Assistant({
             const existing = matchingFacts(memory.facts, remembered.name)[0];
             await memory.save(makeMemory(remembered.name, remembered.value, existing));
             saved = true;
-            reply = "Saved to private memory: " + remembered.name;
+            privateLocalContext.clear(); privateLocalCallContext.clear();
+            reply = remembered.name === "Preferred name"
+              ? "Saved to private memory. I’ll call you " + remembered.value + "."
+              : "Saved to private memory: " + remembered.name;
+          } else if (remembered.kind === "forget") {
+            const facts = matchingFacts(memory.facts, remembered.name);
+            if (facts.length !== 1) reply = facts.length ? "More than one saved fact matches. Choose the specific entry in Settings → Memory." : "No matching saved memory to delete.";
+            else if (privateVoice) reply = "Type that request so you can review the memory deletion.";
+            else {
+              const fact = facts[0];
+              const accepted = await confirmation.ask({
+                title:"Forget this saved fact?",
+                description:"Delete “" + fact.name + "” from private memory. Separate chat history and workspace records are not deleted.",
+                confirmLabel:"Forget fact", destructive:true, focusFallback:settingsButton.current,
+              });
+              if (!accepted || !mounted.current || (beganInCall && !callLife.isActive())) reply = "Memory kept.";
+              else {
+                await memory.remove(fact.id);
+                privateLocalContext.clear(); privateLocalCallContext.clear();
+                reply = "Forgot the saved fact: " + fact.name;
+              }
+            }
           } else {
             const facts = remembered.kind === "list" ? memory.facts : matchingFacts(memory.facts, remembered.name);
             reply = facts.length ? facts.map(f => f.name + ": " + f.value).join("\n\n") : "No matching saved memory yet.";
@@ -863,6 +894,32 @@ export default function Assistant({
       }
       if (/^(?:(?:please|can you|could you|would you)\s+)?(?:remember|forget)\b/i.test(q)) {
         throw Error("For private memory, say Remember my name is …, Remember topic: …, or use the private memory editor in Settings to edit or delete facts.");
+      }
+      // Personal lookups use only records already visible to this account.
+      // Their results are session-only, and never enter provider history.
+      const personal = personalIntent(q);
+      if (personal) {
+        const answer = personalAnswer(personal, items, messages);
+        if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, answer);
+        if (draftLatest.current.trim() === original) compose("");
+        if (callLife.isActive()) {
+          if (privateVoice) lastCallAnswer.current = { id: crypto.randomUUID(), a: answer.slice(0, MAX_ANSWER) };
+          say("Your private lookup is ready. Type the request or say send that in chat to review it.", true, true);
+        }
+        complete = true;
+        return;
+      }
+      // Local greeting personalization. Never attach the name to cloud context.
+      if (!privateVoice && /^(?:hello|hi|hey|good morning|good afternoon|good evening)[!.?]*$/i.test(q) && memory.enabled && memory.ready) {
+        const preferred = matchingFacts(memory.facts, "Preferred name")[0] ?? matchingFacts(memory.facts, "name")[0];
+        if (preferred) {
+          const greeting = "Hi " + preferred.value + ". What’s on your mind?";
+          addSessionTurn(q, greeting);
+          if (callLife.isActive() || shouldSpeak(mode, spoken)) say("Hello. What’s on your mind?", spoken, true);
+          if (draftLatest.current.trim() === original) compose("");
+          complete = true;
+          return;
+        }
       }
       // Explicit durable scheduling commands stay out of model requests and
       // saved chat. The owner must see and approve the exact task before any write.
@@ -1058,12 +1115,15 @@ export default function Assistant({
         a = summary(items, area, today);
       else if (localOnly) {
         if (!engine) throw Error("This request stays on your device. Enable an on-device model in Settings, or use private memory commands.");
-        a = await engine.ask((memory.enabled && memory.ready ? localMemoryContext(memory.facts, q) : "") + "Current private request: " + q);
-        if (!mounted.current) return;
+        const context = beganInCall ? privateLocalCallContext : privateLocalContext;
+        a = await engine.ask(context.buildPrompt(q, memory.enabled && memory.ready ? memory.facts : []));
+        if (!mounted.current || (beganInCall && !callLife.isActive())) return;
+        context.record(q, a);
+        if (privateVoice) lastCallAnswer.current = { id: crypto.randomUUID(), a: a.slice(0, MAX_ANSWER) };
         if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, a);
         if (draftLatest.current.trim() === original) compose("");
         complete = true;
-        if (callLife.isActive()) say(privateVoice && sharing?.kind !== "current" ? "Your private answer is handled locally. Type the question to view it." : "I've displayed your private answer.", true, true);
+        if (callLife.isActive()) say(privateVoice && sharing?.kind !== "current" ? "Your private answer is ready on this device. Say send that in chat to review it." : "I've displayed your private answer.", true, true);
         return;
       }
       else if (provider) {
@@ -1319,6 +1379,7 @@ export default function Assistant({
     try {
       await clear();
       setSessionTurns([]);
+      privateLocalContext.clear(); privateLocalCallContext.clear();
       setResearchProgress(null);
       setPartial(null);
       llm.current?.close();
@@ -1488,6 +1549,7 @@ export default function Assistant({
     typingPause.current = false;
     setTypingPaused(false);
     publicCallContext.clear();
+    privateLocalCallContext.clear();
     callTurns.current = [];
     sharedCallTurns.current.clear();
     lastCallAnswer.current = null;
@@ -2044,6 +2106,7 @@ export default function Assistant({
               disabled={busy}
               onClick={() => {
                 engine.close();
+                privateLocalContext.clear(); privateLocalCallContext.clear();
                 setEngine(null);
                 llm.current = null;
                 tip("");
@@ -2152,7 +2215,7 @@ export default function Assistant({
             privacy: <div className="settings-card">
           <h4>Data sharing</h4>
           <label><input type="checkbox" checked={privateMode} disabled={busy}
-            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();githubContext.current = emptyGitHubContext();setPartial(null);}}/>
+            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();privateLocalContext.clear();privateLocalCallContext.clear();githubContext.current = emptyGitHubContext();setPartial(null);}}/>
             Private mode (on-device model only)</label>
           <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
           <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}

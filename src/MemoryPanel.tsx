@@ -66,7 +66,7 @@ export default function MemoryPanel({
     <section className="memory-panel" aria-label="Private memory">
       <h3>Private memory</h3>
       <small>
-        Only facts you choose to save. Never added to cloud-model context.
+        Only facts you choose to save. Try “Call me Alpha” or “Please remember my preferred language is Python.” Never added to cloud-model context.
         Signed-in facts sync to your own Firebase account; demo facts stay in
         this browser.
       </small>

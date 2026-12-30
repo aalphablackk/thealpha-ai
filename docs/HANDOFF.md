@@ -226,3 +226,13 @@ Chat can compare public branch commit ancestry against a pinned default commit
 and list visible open PR references (including drafts). Natural follow-up reuses
 only verified GitHub context. No merge/deletion, backend change or deployment.
 [Commands, bounds and acceptance tests](PHASE-12-GITHUB-MERGE-REVIEW.md).
+
+## Phase 13 — personal conversation continuity (review only)
+
+Stacked on Phase 12, [personal conversation guide](PHASE-13-PERSONAL-CONVERSATION.md).
+Adds natural explicit name and memory commands, private workspace and saved
+chat lookups, and separate bounded on-device dialogue for private text and
+active calls. The cloud prompt better handles conversational follow-ups;
+saved memory, private lookup results and private dialogue remain excluded
+from cloud model and fallback requests. No new provider, billing dependency,
+database schema, permission, or deployment is introduced.
