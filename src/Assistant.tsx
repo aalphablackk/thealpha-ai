@@ -68,6 +68,7 @@ import { createInterruptionSession } from "./voiceActivity";
 import { recentTurns, type ChatTurn } from "./chatHistory";
 import { useConfirmation } from "./useConfirmation";
 import { speechChunks, markdownSpeechText } from "./speechChunks";
+import { createSpeechPlayback } from "./speechPlayback";
 import { startWakeListener, installWakePack, WakeSetupError, type WakeLanguage, type RecognitionConstructor } from "./wakeWord";
 import {
   askProvider,
@@ -207,7 +208,24 @@ export default function Assistant({
     privateLocalContext.clear();
     privateLocalCallContext.clear();
   }, [memoryRevision, privateLocalContext, privateLocalCallContext]);
-  const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
+  const [allowPublicCallContext,setAllowPublicCallContext] = useState(()=>localStorage.getItem("public-call-context."+uid)==="yes");
+  function setCallContext(enabled:boolean) {
+    setAllowPublicCallContext(enabled);
+    publicCallContext.clear();
+    if(enabled)localStorage.setItem("public-call-context."+uid,"yes");
+    else localStorage.removeItem("public-call-context."+uid);
+  }
+  async function reviewCallContext() {
+    const live=callLife.isActive(), wasMuted=callMuted;
+    if(live){callLife.pause();stopVoiceInput();stopBarge();}
+    try {
+      if(allowPublicCallContext){setCallContext(false);return;}
+      const approved=await confirmation.ask({title:"Remember conversational context for cloud voice calls?",
+        description:"Only for non-sensitive questions. Reuse up to six completed cloud question/answer pairs within each call, so follow-up questions make sense. No saved memories, chat history, local lookups or past calls. Remember this permission on this device for this account; revoke it here or in Settings → Privacy.",
+        confirmLabel:"Enable voice conversation context",focusFallback:settingsButton.current});
+      if(approved&&mounted.current&&!inFlight.current)setCallContext(true);
+    } finally {if(live&&callLife.isActive()&&!wasMuted&&!typingPause.current&&!voiceRecovery)callLife.resume();}
+  }
   const githubContext = useRef(emptyGitHubContext());
   const personalContext = useRef<PersonalIntent|null>(null);
   const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubBranches(), githubMergeReview(), githubAuditResearch(), githubResearch(), referenceResearch(), paperResearch()]));
@@ -248,6 +266,8 @@ export default function Assistant({
   const [partial, setPartial] = useState<PartialReply | null>(null);
   const [call, setCall] = useState(false);
   const [callMuted, setCallMuted] = useState(false);
+  const [voiceRecovery,setVoiceRecovery]=useState("");
+  const retryDefaultMic=useRef(false);
   const [typingPaused, setTypingPaused] = useState(false);
   const typingPause = useRef(false);
   const [handsFree, setHandsFree] = useState(false);
@@ -278,6 +298,7 @@ export default function Assistant({
   const [wakePack, setWakePack] = useState<WakeLanguage | undefined>();
   const [wakeInstalling, setWakeInstalling] = useState(false);
   const speechGeneration = useRef(0);
+  const playback=useRef<ReturnType<typeof createSpeechPlayback>|null>(null);
   const modelRequest = useRef<AbortController | null>(null);
   const restartAfterInterrupt = useRef(false);
   const wakeRequest = useRef<AbortController | null>(null);
@@ -302,6 +323,7 @@ export default function Assistant({
           setTypingPaused(false);
           setHandsFree(false);
           setCallStarting(false);
+          setVoiceRecovery("");retryDefaultMic.current=false;
           setBargeStatus("");
           setBargeLevel(null);
           setupControl.current?.abort();
@@ -438,6 +460,7 @@ export default function Assistant({
   function stop(preserveDetector = false) {
     if (!preserveDetector) stopBarge();
     speechGeneration.current++;
+    playback.current?.cancel();playback.current=null;
     window.speechSynthesis?.cancel();
     speaking(false);
     stopVoiceInput();
@@ -505,50 +528,30 @@ export default function Assistant({
       return;
     }
     const chunks = speechChunks(markdownSpeechText(answer));
-    let index = 0;
-    function speakNext() {
-      if (generation !== speechGeneration.current || !mounted.current) return;
-      if (index === chunks.length) {
-        speaking(false);
-        if (followUp) callLife.next();
-        return;
-      }
-      const u = new SpeechSynthesisUtterance(chunks[index++]);
-      const voice = preferredVoice(voices, voiceURI);
-      if (voice) {
-        u.voice = voice;
-        u.lang = voice.lang;
-      }
-      u.onend = speakNext;
-      u.onerror = (e) => {
-        if (generation !== speechGeneration.current) return;
-        speaking(false);
-        if (followUp) callLife.end();
-        if (e.error !== "canceled" && e.error !== "interrupted")
-          tip(
-            privateVoice
-              ? "Speech unavailable. Your private call ended; type your question to request a written answer."
-              : "Speech unavailable. Your answer is shown in text.",
-          );
-      };
-      try {
-        window.speechSynthesis.speak(u);
-      } catch {
-        speaking(false);
-        if (followUp) callLife.end();
-        tip(
-          privateVoice
-            ? "Speech could not start. Type your question to request a written answer."
-            : "Use the text reply. Speech could not start.",
-        );
-      }
-    }
+    const synth=window.speechSynthesis;
+    const current=()=>generation===speechGeneration.current&&mounted.current;
+    const run=()=>{
+      if(!current())return;
+      const player=createSpeechPlayback({
+        chunks,create:text=>new SpeechSynthesisUtterance(text),
+        voice:preferredVoice(voices,voiceURI),
+        speak:u=>synth.speak(u as SpeechSynthesisUtterance),cancel:()=>synth.cancel(),
+        resume:()=>synth.resume?.(),
+        completed(){if(!current())return;playback.current=null;speaking(false);if(followUp)callLife.next();},
+        failed(message){
+          if(!current())return;
+          playback.current=null;speaking(false);stopBarge();
+          if(followUp&&callLife.isActive()){
+            callLife.pause();setVoiceRecovery(message+" Use Resume listening or type a message. Your last completed answer can be viewed in the call.");
+          } else tip(message+" Your answer is available in text.");
+        },
+      });
+      playback.current=player;player.start();
+    };
     speaking(true);
-    // In a call, arm the microphone before starting playback to avoid a blind
-    // first portion of the reply. A slow/denied detector never blocks speech forever.
     if (followUp && handsFree && !typingPause.current && !callMuted)
-      void ensureBarge().then(() => speakNext());
-    else speakNext();
+      void ensureBarge().then(run);
+    else run();
   }
   useEffect(() => {
     const synth = window.speechSynthesis;
@@ -778,7 +781,8 @@ export default function Assistant({
     const previousPersonal = beganInCall ? null : personalContext.current;
     personalContext.current = null;
     if (!q) {tip("Type a question after private:.");return;}
-    if (!privateVoice && beganInCall && typingPause.current) {
+    if (!privateVoice && beganInCall && (typingPause.current||voiceRecovery)) {
+      setVoiceRecovery("");
       typingPause.current = false;
       setTypingPaused(false);
       if (!callMuted) callLife.resume(false);
@@ -1152,7 +1156,8 @@ export default function Assistant({
         return;
       }
       else if (provider) {
-        const detailed = providerChoice==="auto" && routingMode==="smart" && needsDetailedAnswer(q);
+        const conversation = beganInCall && allowPublicCallContext ? publicCallContext : publicContext;
+        const detailed = providerChoice==="auto" && routingMode==="smart" && needsDetailedAnswer(q,beganInCall&&!allowPublicCallContext?"":conversation.lastQuestion());
         const selected = resolveProvider(providerChoice,providers,detailed);
         const automaticFree = providerChoice === "auto" && fallbackIds.includes(selected);
         let automaticApproved = automaticFree && fallbackEnabled;
@@ -1192,7 +1197,7 @@ export default function Assistant({
           configured: providers, consented: approvedForRequest, signal: request.signal,
           ask: (id, onText) => {
             receivedProvider=id;
-            return askProvider(backend,id,payload,onText,request.signal,id==="openai" && providerChoice==="openai" && consented.current.has(id));
+            return askProvider(backend,id,payload,onText,request.signal,id==="openai" && providerChoice==="openai" && consented.current.has(id),beganInCall);
           },
           onText: (text) => {
             if (!privateVoice && mounted.current && !request.signal.aborted) {
@@ -1209,18 +1214,9 @@ export default function Assistant({
         if(beganInCall && allowPublicCallContext)publicCallContext.record(q,a,false);
         else publicContext.record(q, a, beganInCall);
       } else if (engine) {
-        const previous = (
-          beganInCall ? recentTurns(messages, callTurns.current) : messages
-        )
-          .slice(-2)
-          .map((m) => m.q + "\n" + m.a)
-          .join("\n")
-          .slice(-850);
-        a = await engine.ask(
-          (previous ? "Earlier messages:\n" + previous + "\n" : "") +
-            "Current request: " +
-            q.slice(0, 3200),
-        );
+        const context = beganInCall ? privateLocalCallContext : privateLocalContext;
+        a = await engine.ask(context.buildPrompt(q,[]));
+        context.record(q,a);
       } else {
         show(true);
         callLife.end();
@@ -1292,8 +1288,12 @@ export default function Assistant({
               : "Reply cancelled. Your draft is available."
             : (e as Error).message,
         );
-      if (!restartAfterInterrupt.current && !keepCallAfterCancel.current)
-        callLife.end();
+      if (!restartAfterInterrupt.current && !keepCallAfterCancel.current) {
+        if(beganInCall&&callLife.isActive()){
+          callLife.pause();setVoiceRecovery("The reply could not be completed. "+(e instanceof Error?e.message:"Try again.")+" Resume listening or type.");
+          keepCallAfterCancel.current=true;
+        } else callLife.end();
+      }
     } finally {
       if (receivedProvider==="openai") void refreshPaidBudget();
       modelRequest.current = null;
@@ -1416,6 +1416,7 @@ export default function Assistant({
       publicContext.clear();publicCallContext.clear();
       githubContext.current = emptyGitHubContext();
       personalContext.current=null;
+      setCallContext(false);
       setFreeRoutingApproval(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
@@ -1431,8 +1432,13 @@ export default function Assistant({
     stopBarge();
     const w=window as Win;
     const R=w.SpeechRecognition || w.webkitSpeechRecognition;
-    if(!R){callLife.end();tip("Speech input unavailable. Type below instead.");return;}
+    if(!R){
+      const message="Speech input is unavailable in this browser. Try a supported Chrome/Edge browser or type below.";
+      if(callLife.isActive()){callLife.pause();setVoiceRecovery(message);}else tip(message);
+      return;
+    }
     const privateTurn=callLife.isActive();
+    const defaultMic=retryDefaultMic.current;retryDefaultMic.current=false;setVoiceRecovery("");
     const control=new AbortController();
     voiceInputControl.current=control;
     listen(true);
@@ -1440,14 +1446,14 @@ export default function Assistant({
     setInputLevel(null);
     const setupTimeout=setTimeout(()=>{
       if(voiceInputControl.current===control){
-        stopVoiceInput();callLife.end();tip("Microphone permission or setup took too long. Check browser permissions and try again.");
+        stopVoiceInput();const message="Microphone permission or setup took too long. Check your browser permissions and try again.";if(privateTurn){callLife.pause();setVoiceRecovery(message);}else tip(message);
       }
     },15000);
     control.signal.addEventListener("abort",()=>clearTimeout(setupTimeout),{once:true});
     let capture:Awaited<ReturnType<typeof acquireProcessedInput>>=null;
     let status="Browser default microphone. Noise suppression is not confirmed; try a headset or Windows microphone settings.";
     try {
-      if(filteredInput && supportsRecognitionTrack(navigator.userAgent) && typeof navigator.mediaDevices?.getUserMedia==="function"){
+      if(!defaultMic && filteredInput && supportsRecognitionTrack(navigator.userAgent) && typeof navigator.mediaDevices?.getUserMedia==="function"){
         setInputStatus("Preparing noise-reduced microphone…");
         try {
           capture=await acquireProcessedInput(control.signal,rms=>{
@@ -1460,7 +1466,7 @@ export default function Assistant({
           if(name==="NotAllowedError"||name==="NotFoundError"||name==="NotReadableError"||name==="SecurityError")throw error;
           status="Noise-reduced input could not be set up. Using browser default microphone; processing is not confirmed.";
         }
-      } else if(!filteredInput)status="Noise-reduced microphone is off. Using browser default input.";
+      } else if(defaultMic||!filteredInput)status="Using browser default microphone. Noise reduction is not confirmed.";
       else status="This browser does not have confirmed speech-track support. Using browser default microphone.";
       if(control.signal.aborted||!mounted.current||document.hidden||voiceInputControl.current!==control||(privateTurn&&!callLife.isActive())){
         capture?.release();
@@ -1487,15 +1493,15 @@ export default function Assistant({
           control.abort();
           setInputLevel(null);setInputStatus("");listen(false);
           if(outcome==="submitted"||outcome==="cancelled")return;
-          callLife.end();
-          if(outcome==="incomplete")tip(privateTurn
-            ?"Recognition was incomplete. Try a quieter microphone, start another call or type."
-            :"Recognition was incomplete. Edit or send your draft.");
+          if(privateTurn){
+            callLife.pause();
+            setVoiceRecovery(outcome==="incomplete"?"Speech was incomplete. Nothing was sent. Resume listening or type a question.":outcome==="empty"?"No speech was recognized. Resume listening when ready, or type below.":"Recognition stopped. Resume listening or use the default microphone.");
+          } else if(outcome==="incomplete")tip("Recognition was incomplete. Edit or send your draft.");
           else if(outcome==="empty")tip(voiceInputError("no-speech"));
         },
         submit(text){tip("");void askLatest.current(text,true);},
         error(code){
-          if(mounted.current&&reportedEnd)tip(voiceInputError(code));
+          if(mounted.current&&reportedEnd){const message=voiceInputError(code);if(privateTurn&&callLife.isActive())setVoiceRecovery(message);else tip(message);}
         },
       },SILENCE_MS,localCall.current&&privateTurn?localCall.current:"en-GB");
       voiceTurn.current=turn;
@@ -1509,7 +1515,7 @@ export default function Assistant({
     } catch(error){
       capture?.release();
       if(voiceInputControl.current===control){
-        stopVoiceInput();callLife.end();tip(voiceInputError((error as Error).name));
+        stopVoiceInput();const message=voiceInputError((error as Error).name);if(privateTurn&&callLife.isActive()){callLife.pause();setVoiceRecovery(message);}else tip(message);
       }
     } finally {clearTimeout(setupTimeout);}
   }
@@ -1521,6 +1527,12 @@ export default function Assistant({
     setCallStarting(true);
     setHandsFree(true);
     setBargeStatus("Checking microphone permission and echo cancellation…");
+    const timeout=setTimeout(()=>{
+      if(setupControl.current===control){
+        disableHandsFree("Hands-free setup timed out. Using manual interruption.");
+        if(callLife.isActive())callLife.next(0);
+      }
+    },7000);
     try {
       bargeSession.current?.close();
       const session = createInterruptionSession();
@@ -1541,6 +1553,7 @@ export default function Assistant({
         );
       }
     } finally {
+      clearTimeout(timeout);
       if (setupControl.current === control) {
         setupControl.current = null;
         setCallStarting(false);
@@ -1571,6 +1584,8 @@ export default function Assistant({
       return;
     }
     stopWake();
+    window.speechSynthesis?.resume?.();
+    setVoiceRecovery("");
     setCallMuted(false);
     typingPause.current = false;
     setTypingPaused(false);
@@ -1587,6 +1602,14 @@ export default function Assistant({
     // automatically for each response without asking or requiring a click.
     callLife.start(false);
     void setupHandsFree();
+  }
+  function resumeVoice(defaultMic=false) {
+    if(!callLife.isActive()||busy||talk||callMuted||typingPause.current)return;
+    retryDefaultMic.current=defaultMic;
+    setVoiceRecovery("");
+    window.speechSynthesis?.resume?.();
+    callLife.resume(false);
+    void startListening();
   }
   function interrupt() {
     stopBarge();
@@ -1648,6 +1671,7 @@ export default function Assistant({
         return;
       }
       setCallMuted(false);
+      setVoiceRecovery("");
       typingPause.current = false;
       setTypingPaused(false);
       callLife.resume();
@@ -1765,6 +1789,7 @@ export default function Assistant({
       ? "Microphone muted"
       : typingPaused
         ? "Typing · microphone paused"
+        : voiceRecovery ? "Listening paused"
         : mic
           ? "Listening"
           : talk
@@ -1864,7 +1889,7 @@ export default function Assistant({
           <div className="call-details">
             <div className="call-heading">
               <strong role="status">{callStatus}</strong>
-              <small>Private voice call · text remains available</small>
+              <small>Voice call · not saved unless shared · {allowPublicCallContext&&!privateMode?"Follow-up context on":"Follow-up context off"}</small>
             </div>
             <div className="call-controls">
               <button
@@ -1917,6 +1942,15 @@ export default function Assistant({
                 ><MessageSquare aria-hidden="true"/></button>
               )}
             </div>
+            {!privateMode && <button type="button" className="link" disabled={busy||talk||callStarting} onClick={()=>void reviewCallContext()}>{allowPublicCallContext?"Turn off cloud call context":"Enable voice conversation context"}</button>}
+            {voiceRecovery && <div className="recognition-input" role="status">
+              <small>{voiceRecovery}</small>
+              <div className="call-controls">
+                <button type="button" className="secondary" onClick={()=>resumeVoice()}>Resume listening</button>
+                <button type="button" className="secondary" onClick={()=>resumeVoice(true)}>Retry with default microphone</button>
+              </div>
+            </div>}
+            {lastCallAnswer.current && <details className="call-last-answer"><summary>View latest answer (private)</summary><p>{lastCallAnswer.current.a}</p></details>}
             {mic && inputStatus && <div className="recognition-input">
               <small role="status">{inputStatus}</small>
               {inputLevel!==null && <div className="voice-level">
@@ -2246,13 +2280,9 @@ export default function Assistant({
           <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
           <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}
             onChange={async e=>{
-              if(!e.currentTarget.checked){setAllowPublicCallContext(false);publicCallContext.clear();return;}
-              const accepted=await confirmation.ask({title:"Enable public call context?",
-                description:"Only for non-sensitive questions. Completed cloud replies from this call can be reused for conversational follow-ups until the call ends. Private memory, saved history, local commands and previous calls are never included. Your browser speech service may still process spoken input.",
-                confirmLabel:"Allow public call context",focusFallback:settingsButton.current},e.currentTarget);
-              if(accepted&&mounted.current&&!inFlight.current)setAllowPublicCallContext(true);
-            }}/> Allow context for non-sensitive cloud calls (this session)</label>
-          <small>Off by default. Each call starts with empty cloud context; private calls and local memory stay separate.</small>
+              await reviewCallContext();
+            }}/> Remember context for non-sensitive cloud calls (this device)</label>
+          <small>Off until you approve. Each call starts with empty cloud context; private calls and local memory stay separate.</small>
             </div>,
             memory: <div className="settings-card">
           <details className="memory-settings">

@@ -22,6 +22,7 @@ export function createPublicConversation() {
           },
         ].slice(-6);
     },
+    lastQuestion(){return turns.at(-1)?.q??"";},
     clear() {
       turns = [];
     },
