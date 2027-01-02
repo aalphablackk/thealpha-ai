@@ -65,6 +65,7 @@ import { useCareer } from "./career/useCareer";
 import { describe } from "./career/search";
 import type { Intent } from "./conversation";
 import Assistant from "./Assistant";
+import { projectStatusChange } from "./personalConversation";
 import WorkspaceBackupPanel from "./WorkspaceBackupPanel";
 import { freshWorkspaceCopies, parseStoredWorkspaceRecords, stageFreshWorkspaceCopies } from "./workspaceBackup";
 const icons = [
@@ -274,6 +275,30 @@ export default function Workspace({
         ...items.filter((i) => !saved.some((v) => v.id === i.id)),
       ];
       localStorage.setItem(demoKey, JSON.stringify(next));
+      set(next);
+    }
+  }
+  async function setProjectStatus(expected: Item, status: "Open"|"In progress"|"Done") {
+    if (backend && user) {
+      if (!navigator.onLine || state !== "Synced" || backend.auth.currentUser?.uid !== user.uid)
+        throw Error("Wait for your signed-in workspace to sync.");
+      const ref=doc(backend.db,"users",user.uid,"items",expected.id);
+      await runTransaction(backend.db,async transaction=>{
+        const snapshot=await transaction.get(ref);
+        if (backend.auth.currentUser?.uid !== user.uid) throw Error("The active account changed.");
+        const updated=projectStatusChange(snapshot.exists()?snapshot.data() as Item:undefined,expected,status);
+        const err=validate(updated);
+        if (err) throw Error(err);
+        transaction.update(ref,{status:updated.status,updated:updated.updated,completed:updated.completed});
+      });
+    } else {
+      const raw=localStorage.getItem(demoKey);
+      const current=raw===null?items:parseStoredWorkspaceRecords(raw);
+      const updated=projectStatusChange(current.find(i=>i.id===expected.id),expected,status);
+      const err=validate(updated);
+      if (err) throw Error(err);
+      const next=current.map(i=>i.id===updated.id?updated:i);
+      localStorage.setItem(demoKey,JSON.stringify(next));
       set(next);
     }
   }
@@ -900,7 +925,7 @@ export default function Workspace({
             backend={backend}
             chatHome={chatHome}
             careerReply={careerReply}
-            {...{ area, items, write, draft, compose }}
+            {...{ area, items, write, setProjectStatus, draft, compose }}
             uid={user?.uid || "demo"}
             newItem={open}
           />

@@ -40,7 +40,7 @@ import {createLocalFiles, localFileIntent, LOCAL_FILE_HELP} from "./localFiles";
 import { browserIntent, browserDestination, createCompanionClient, type BrowserPreview } from "./browserCompanion";
 import { makeMemory, memoryIntent, matchingFacts } from "./memory";
 import { createPublicConversation } from "./publicConversation";
-import { createLocalConversation, personalIntent, personalAnswer } from "./personalConversation";
+import { createLocalConversation, personalIntent, personalAnswer, projectStatusTarget, type PersonalIntent } from "./personalConversation";
 import { createToolRegistry, formatResearch } from "./toolRegistry";
 import { githubResearch } from "./githubResearch";
 import { githubProfileResearch } from "./githubProfileResearch";
@@ -103,6 +103,7 @@ export default function Assistant({
   area,
   items,
   write,
+  setProjectStatus,
   draft,
   compose,
   uid,
@@ -114,6 +115,7 @@ export default function Assistant({
   area: number;
   items: Item[];
   write: (records: Item[]) => Promise<void>;
+  setProjectStatus: (expected: Item, status: "Open"|"In progress"|"Done") => Promise<void>;
   draft: string;
   compose: (v: string) => void;
   uid: string;
@@ -207,6 +209,7 @@ export default function Assistant({
   }, [memoryRevision, privateLocalContext, privateLocalCallContext]);
   const [allowPublicCallContext,setAllowPublicCallContext] = useState(false);
   const githubContext = useRef(emptyGitHubContext());
+  const personalContext = useRef<PersonalIntent|null>(null);
   const [registry] = useState(() => createToolRegistry([githubReadmeResearch(), githubProfileResearch(), githubBranches(), githubMergeReview(), githubAuditResearch(), githubResearch(), referenceResearch(), paperResearch()]));
   const [toolVersion, updateTools] = useState(0);
   useEffect(() => () => registry.close(), [registry]);
@@ -772,6 +775,8 @@ export default function Assistant({
     const requested = sharing?.kind === "current" ? sharing.question : original;
     const localOnly = privateMode || /^private:\s*/i.test(requested);
     const q = requested.replace(/^private:\s*/i, "").trim();
+    const previousPersonal = beganInCall ? null : personalContext.current;
+    personalContext.current = null;
     if (!q) {tip("Type a question after private:.");return;}
     if (!privateVoice && beganInCall && typingPause.current) {
       typingPause.current = false;
@@ -897,9 +902,29 @@ export default function Assistant({
       }
       // Personal lookups use only records already visible to this account.
       // Their results are session-only, and never enter provider history.
-      const personal = personalIntent(q);
+      const personal = personalIntent(q, previousPersonal);
       if (personal) {
-        const answer = personalAnswer(personal, items, messages);
+        let answer: string;
+        if (personal.kind==="project-status") {
+          try {
+            if (privateVoice) throw Error("Type this request to privately review and confirm the exact project change.");
+            const target=projectStatusTarget(items,personal.name);
+            if (target.status===personal.status) answer="The saved project is already marked "+personal.status+". No change made.";
+            else {
+              const accepted=await confirmation.ask({title:"Update this saved project?",description:target.title+" · "+target.status+" → "+personal.status+". This changes your private workspace record only, not any external repository or task execution.",confirmLabel:"Update project",focusFallback:settingsButton.current});
+              if (!accepted || !mounted.current || (beganInCall && !callLife.isActive())) answer="Project kept unchanged.";
+              else {
+                await setProjectStatus(target,personal.status);
+                answer="Saved project status: "+target.title+" → "+personal.status+". No external repository or background work changed.";
+              }
+            }
+          } catch(error) {
+            answer="Could not confirm the project update. "+(error instanceof Error?error.message:"Check the current saved record.");
+          }
+        } else {
+          answer = personalAnswer(personal, items, messages);
+          if (!beganInCall) personalContext.current=personal;
+        }
         if (!privateVoice || sharing?.kind === "current") addSessionTurn(q, answer);
         if (draftLatest.current.trim() === original) compose("");
         if (callLife.isActive()) {
@@ -1390,6 +1415,7 @@ export default function Assistant({
       paidCallApproved.current = false;
       publicContext.clear();publicCallContext.clear();
       githubContext.current = emptyGitHubContext();
+      personalContext.current=null;
       setFreeRoutingApproval(false);
       expand(false);
       tip("Conversation history cleared and model unloaded.");
@@ -2215,7 +2241,7 @@ export default function Assistant({
             privacy: <div className="settings-card">
           <h4>Data sharing</h4>
           <label><input type="checkbox" checked={privateMode} disabled={busy}
-            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();privateLocalContext.clear();privateLocalCallContext.clear();githubContext.current = emptyGitHubContext();setPartial(null);}}/>
+            onChange={e=>{setPrivateMode(e.currentTarget.checked);publicContext.clear();publicCallContext.clear();privateLocalContext.clear();privateLocalCallContext.clear();githubContext.current = emptyGitHubContext();personalContext.current=null;setPartial(null);}}/>
             Private mode (on-device model only)</label>
           <small>Private requests are not sent to cloud models or research tools. For confidential information, type it; browser speech services are separate and may process your audio remotely. You can also prefix any question with private:. Cloud providers are for non-sensitive public questions only. Prior private calls and saved memory never enter cloud context.</small>
           <label><input type="checkbox" checked={allowPublicCallContext} disabled={busy||privateMode}

@@ -44,6 +44,20 @@ try {
   await send("What are we working on now?");
   await page.getByText(/These are recorded items, not background jobs/).waitFor();
   await page.getByText("WriteMuse · Open",{exact:true}).first().waitFor();
+  await send("What about WriteMuse?");
+  await page.getByText(/saved Project Laboratory record/).waitFor();
+  await send("What's next?");
+  await page.getByText(/No next steps recorded/).last().waitFor();
+  await send("Mark project WriteMuse as in progress");
+  await page.getByRole("alertdialog").getByRole("button",{name:"Cancel"}).click();
+  await page.getByText("Project kept unchanged.").waitFor();
+  await send("Mark project WriteMuse as in progress");
+  await page.getByRole("alertdialog").getByRole("button",{name:"Update project"}).click();
+  await page.getByText(/Saved project status: WriteMuse → In progress/).waitFor();
+  await send("Show my applications");
+  await page.getByText(/not verified submissions/).waitFor();
+  await send("And interviews?");
+  await page.getByText(/No matching application records/).last().waitFor();
   await send("What did we discuss about WriteMuse?");
   await page.getByText(/not a fresh status check/).waitFor();
   await page.getByRole("button",{name:"AI model settings"}).click();
@@ -67,6 +81,7 @@ try {
   await page.getByText("Hi Alpha. What’s on your mind?").waitFor();
   await send("What are we working on now?");
   await page.getByText(/These are recorded items, not background jobs/).waitFor();
+  await page.getByText("WriteMuse · In progress",{exact:true}).first().waitFor();
   await send("Forget my preferred name");
   await page.getByRole("button",{name:"Forget fact"}).waitFor();
   await page.getByRole("button",{name:"Cancel",exact:true}).click();

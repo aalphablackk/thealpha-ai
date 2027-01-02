@@ -17,7 +17,7 @@ export function capabilityAnswer({ modelName }: CapabilityContext = {}) {
     "## Memory & research",
     "- Save explicit private facts, edit or delete them in Settings, and recall them without sending them to an AI provider.",
     "- Try: “Remember my preferred language is Python”, “What is my preferred language?” or “Check GitHub repo owner/repository”. Public profiles, repository metadata, branch listing, merge-candidate triage and bounded branch-specific repository review, README excerpts, Wikipedia references and Crossref paper metadata come directly from the source with your approval. Try “Check my GitHub” followed by your profile URL, “Audit public repo owner/repository”, “Show branches”, “What can we merge?”, “Compare branch feature/name”, “Review branch main”, “Read GitHub README owner/repository”, “Search Wikipedia for machine learning” or “Find research papers on edge computing”.",
-    "- Try: “Call me Alpha”, “What are we working on now?” or “What did we discuss about publishing?” to recall private saved records without calling a model.",
+    "- Try: “Call me Alpha”, “What are we working on now?” or “What did we discuss about publishing?” to recall private saved records without calling a model. Follow a work overview with “What about WriteMuse?” or ask “Show my applications” and then “And interviews?”. Try “Mark project WriteMuse as in progress” to review and confirm an actual private workspace status update (not an external action).",
     "## Career & study",
     "- Search supported public job boards using your saved preferences, show matches, and save study topics, notes and project records.",
     "- Try: “Find jobs”, “Show my matches” or “Add topic calculus”.",
