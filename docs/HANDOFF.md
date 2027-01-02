@@ -218,3 +218,11 @@ Guests only receive free provider access; paid OpenAI, diagnostics and
 owner automations remain owner-only, with separate Firebase user data.
 The existing shared request quota is now global (30/day, guests 10/day).
 The first explicit owner invitation creation initializes the additive D1 schema if needed; an optional SQL migration is included. See [invitation rollout](MODEL-INVITATIONS.md).
+
+## Phase 12 — public GitHub merge review (review only)
+
+Separate branch feature/phase-12-github-merge-review from the invitation merge.
+Chat can compare public branch commit ancestry against a pinned default commit
+and list visible open PR references (including drafts). Natural follow-up reuses
+only verified GitHub context. No merge/deletion, backend change or deployment.
+[Commands, bounds and acceptance tests](PHASE-12-GITHUB-MERGE-REVIEW.md).

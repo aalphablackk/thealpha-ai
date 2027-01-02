@@ -253,3 +253,24 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
   Chromium smoke is included; local Chromium executable is missing, so
   actual browser rendering and live Firebase/Worker acceptance remain pending.
 - On the first explicit administrator create action, initialize the additive invitation table/indexes if missing; legacy SQLite test confirms existing quota rows remain unchanged.
+
+## 2026-12-29 — public GitHub merge review
+
+- Added a bounded, consent-gated public read-only lookup, pinning comparisons to
+  commit SHAs and distinguishing branches already contained by ancestry from
+  branches with commits missing from the default branch.
+- Added open and draft PR references, exact branch review and safe contextual
+  follow-up. The tool does not infer acceptance, CI or deployment safety.
+- Four additional tests; 198 tests, Worker typecheck and production build pass.
+  The direct public GitHub call timed out and the optional compiled Chromium
+  smoke could not launch because this environment lacks the executable.
+
+- Follow-up QA: headless Chromium fallback successfully ran the compiled
+  application entry point with synthetic GitHub responses. Verified lookup
+  denial, approval, exact branch comparison, contextual follow-up, permission
+  revocation in Settings, private mode, no unauthorized model API, and layout
+  bounds. Separately verified owner invitation creation, guest redemption,
+  free provider listing, diagnostics isolation and revocation through the real
+  gateway with synthetic auth and SQLite. The browser routing fixture now
+  reconstructs verified same-origin metadata omitted by Playwright; production
+  origin checks were not changed. No live GitHub/provider acceptance claimed.
