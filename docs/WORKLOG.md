@@ -295,3 +295,9 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
   authenticated provider and voice acceptance remain unverified.
 - Vercel-mode production build and previously approved GitHub merge-review
   Chromium regression also passed using mocked public GitHub responses.
+
+## 2027-01-02 — integrated private continuity and workspace actions
+
+- Merged PR #25 (main 9fbb1054) then #26 (main 0854c4cf). The integrated tree matches the previously stacked phase 13 feature tip. Both previews and the combined production Vercel status passed; actual signed-in provider and hardware acceptance are separate.
+- Added scoped project and career-tracker follow-ups, private source-labelled status answers and a narrowly confirmed project-status update (local demo save or signed-in revision-checked Firestore transaction).
+- Research and provider consent remain separate; no external changes occur, and private lookup text remains outside model history.

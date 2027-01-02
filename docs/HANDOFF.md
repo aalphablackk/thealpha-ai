@@ -236,3 +236,7 @@ active calls. The cloud prompt better handles conversational follow-ups;
 saved memory, private lookup results and private dialogue remain excluded
 from cloud model and fallback requests. No new provider, billing dependency,
 database schema, permission, or deployment is introduced.
+
+## Phase 12–14 consolidation and workspace conversation
+
+PRs #25 and #26 were merged in dependency order on 2 January 2027; the exact integrated tree passed 203 tests, both typechecks, both production builds, and the private conversation, GitHub review and invitation Chromium simulations. Vercel reported successful deployment for the Phase 13 main merge. Older implementation branches are already ancestors of main; deployment-only Worker differences and historical voice-validation notes are preserved rather than merged blindly. Phase 14 adds private contextual work and application queries plus confirmation-gated, revision-checked workspace project status updates. See [Phase 14](PHASE-14-WORKSPACE-CONVERSATION.md). No new provider permissions, secrets, billing, remote connector actions or schema changes.
