@@ -274,3 +274,24 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
   gateway with synthetic auth and SQLite. The browser routing fixture now
   reconstructs verified same-origin metadata omitted by Playwright; production
   origin checks were not changed. No live GitHub/provider acceptance claimed.
+
+## 2026-12-30 — personal conversational continuity
+
+- Added private, provider-free lookups of saved workspace status and recent
+  saved chat. Named project updates are explicitly labeled as saved records;
+  the app cannot confuse them with verified external or background work.
+- Polite memory commands, preferred-name greetings, and explicit confirmed
+  deletion via chat. No automatic capture of ordinary conversations.
+- Bounded four-turn private on-device dialogue, separately isolated from
+  calls, saved history, local files and cloud fallback payloads; reset on
+  memory changes, privacy changes, model unload or call end as appropriate.
+- Updated cloud/local model tone and follow-up guidance. No provider or
+  deployment changes; privacy and free-only constraints stay in effect.
+- 203 tests and both TypeScript checks/standard build passed. Compiled
+  production Chromium smoke (simulated browser model) verified preferred
+  name persistence, project/history lookup, local-model continuation,
+  private reply disappearance after reload, deletion cancellation and
+  confirmation, mobile/desktop bounds and no external requests. Live
+  authenticated provider and voice acceptance remain unverified.
+- Vercel-mode production build and previously approved GitHub merge-review
+  Chromium regression also passed using mocked public GitHub responses.

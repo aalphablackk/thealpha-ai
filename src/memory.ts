@@ -70,17 +70,22 @@ export function parseMemory(raw: string | null): MemoryFact[] {
 
 export type MemoryIntent =
   | { kind: "save"; name: string; value: string }
+  | { kind: "forget"; name: string }
   | { kind: "list" }
   | { kind: "recall"; name: string };
 
 export function memoryIntent(input: string): MemoryIntent | null {
-  const q = input.trim();
+  const q = input.trim().replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i, "");
   if (
     /^(?:what do you (?:remember|know) about me|show (?:my )?(?:memory|memories)|recall my (?:memory|memories))[?.!]*$/i.test(
       q,
     )
   )
     return { kind: "list" };
+  const name = q.match(/^(?:call me|address me as|remember (?:that )?(?:my )?name is) ([\w][\w .'-]{0,59})[.!]?$/i);
+  if (name) return { kind: "save", name: "Preferred name", value: name[1].replace(/[.!]+$/, "").trim() };
+  const forget = q.match(/^forget (?:my |the saved )?([^?!\n]{1,80})[?!.]*$/i);
+  if (forget && !/^(?:everything|all|that|this|it|what .*)$/i.test(forget[1].trim())) return { kind: "forget", name: forget[1].replace(/[.!]+$/, "").trim() };
   const explicit = q.match(
     /^remember\s+(?:that\s+)?(?:my\s+)?([^:\n]{1,80}):\s*(.+)$/i,
   );
@@ -99,7 +104,8 @@ export function memoryIntent(input: string): MemoryIntent | null {
 
 export function matchingFacts(facts: MemoryFact[], name: string): MemoryFact[] {
   const key = name.trim().toLowerCase();
-  return facts.filter((f) => f.name.toLowerCase() === key);
+  return facts.filter((f) => f.name.toLowerCase() === key ||
+    (key === "name" && f.name.toLowerCase() === "preferred name"));
 }
 
 // Only pass relevant owner-entered facts to an explicitly selected local engine.
