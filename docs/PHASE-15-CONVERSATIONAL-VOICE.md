@@ -1,0 +1,18 @@
+# Phase 15: recoverable, contextual voice conversations
+
+## What changed
+- Voice playback is bounded by start and completion watchdogs. A named voice that fails before playback begins gets one default browser voice fallback; audio already started is never repeated automatically.
+- A silent, incomplete, denied or failed recognizer turn stops capture and pauses the call rather than discarding the session. Use **Resume listening** or **Retry with default microphone**. Audio output failures similarly pause the conversation. Manual interruption preflight has a bounded setup wait.
+- **View latest answer (private)** shows the last completed response in the call only. It is not persisted or included in provider history; explicit sharing remains separate.
+- **Enable voice conversation context** is visible inside calls. Approve once for this account/device and up to six completed non-sensitive cloud question/answer pairs from each new call are available for follow-ups. Settings → Privacy or the in-call control revokes it. This is off until explicitly approved. The call context itself is cleared when the call ends; no saved memories, private or earlier calls, or local files enter the cloud prompt.
+- The on-device conversational model also keeps bounded call-scoped history. Detailed follow-ups may inherit the prior approved public question's routing preference instead of getting sent to a quick-answer provider.
+- A narrowly validated `replyStyle: "voice"` asks the server for natural spoken form, preserving the existing provider settings, free routing, output limits, quota and paid opt-in protections. The direct Vercel model path uses this code after redeploy; a separately hosted older Worker ignores the optional field until its own update. The model is instructed to lead with specific useful answers, not promises or made-up work.
+
+## Try after deployment
+1. Use the public production site, sign in, and check that Settings → AI & models lists a configured free provider. Allow browser microphone permission and choose the correct audio input/output. Test **Preview voice**.
+2. Start the phone call. Enable the voice conversation context once if you want the assistant to follow non-sensitive previous spoken questions. Ask one question, then ask for a follow-up without restating it.
+3. If recognition or speech stops, click Resume listening; try the default microphone if the filtered track is incompatible. The last completed response can be read in the private call preview. Use browser Chrome or Edge where Web Speech API support is available. Speech service availability differs by browser, device, network and locale. No native human-quality realtime model is enabled by default.
+4. End call to release capture and clear ephemeral context. Type instead if the browser cannot support microphone or playback. Avoid confidential information in browser speech because recognition and TTS may be remote.
+
+## Evidence
+210 automated tests, Worker and app TypeScript, regular and Vercel-mode production bundles. New compiled Chromium voice smoke simulates microphone, speech synthesis and native local model without external requests: named-voice fallback, auto re-listen, second-turn context, recognition network failure, explicit default-input retry, private preview, opt-in persistence and call cleanup. The real model gateway voice-style request is exercised using synthetic provider responses. Physical microphone, real voice sound quality and signed-in provider performance require an actual user-device check. No new billing or paid requests, credentials, public provider access, or deployment infrastructure.

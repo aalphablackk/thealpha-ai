@@ -301,3 +301,9 @@ Added separately enabled local WebRTC and voice dialog with semantic VAD, automa
 - Merged PR #25 (main 9fbb1054) then #26 (main 0854c4cf). The integrated tree matches the previously stacked phase 13 feature tip. Both previews and the combined production Vercel status passed; actual signed-in provider and hardware acceptance are separate.
 - Added scoped project and career-tracker follow-ups, private source-labelled status answers and a narrowly confirmed project-status update (local demo save or signed-in revision-checked Firestore transaction).
 - Research and provider consent remain separate; no external changes occur, and private lookup text remains outside model history.
+
+## 2027-01-02 — recoverable conversational voice
+
+- Addressed the speaking-state stall, recognition-error call loss and hidden cloud-context consent.
+- Added voice playback watchdog, default-voice recovery, explicit mic retry, session-only answer preview, remembered scoped permission and real multi-turn browser smoke.
+- Improved local/public follow-up context and validated voice-specific system prompt without paid fallback, scope or quota changes.

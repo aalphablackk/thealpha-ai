@@ -257,3 +257,18 @@ test("smart detailed automatic routing can fail back to approved Groq before out
   assert.deepEqual(seen,["gemini","groq"]);
   assert.equal(result.provider,"groq");
 });
+
+test("voice reply style is narrowly validated and makes spoken prompt concise without weakening permissions",async()=>{
+  assert.throws(()=>parseModelRequest({...payload,replyStyle:"arbitrary system prompt"}),/Invalid reply style/);
+  let quota=0;
+  const response=await modelChat(req({...payload,replyStyle:"voice"}),env,async()=>{quota++;return true},async(url,init)=>{
+    const body=JSON.parse(init.body);
+    assert.match(body.messages[0].content,/Speak conversationally/);
+    assert.match(body.messages[0].content,/cannot independently browse/);
+    assert.deepEqual(body.messages.slice(1),payload.messages);
+    assert.equal(body.max_completion_tokens,4096);
+    return sse(delta("A voice-friendly answer"),"data: [DONE]");
+  });
+  assert.equal(response.status,200);assert.equal(quota,1);
+  assert.equal(await readModelStream(response.body,()=>{}),"A voice-friendly answer");
+});

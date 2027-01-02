@@ -240,3 +240,7 @@ database schema, permission, or deployment is introduced.
 ## Phase 12–14 consolidation and workspace conversation
 
 PRs #25 and #26 were merged in dependency order on 2 January 2027; the exact integrated tree passed 203 tests, both typechecks, both production builds, and the private conversation, GitHub review and invitation Chromium simulations. Vercel reported successful deployment for the Phase 13 main merge. Older implementation branches are already ancestors of main; deployment-only Worker differences and historical voice-validation notes are preserved rather than merged blindly. Phase 14 adds private contextual work and application queries plus confirmation-gated, revision-checked workspace project status updates. See [Phase 14](PHASE-14-WORKSPACE-CONVERSATION.md). No new provider permissions, secrets, billing, remote connector actions or schema changes.
+
+## Phase 15 voice reliability and answer quality
+
+Browser speech output now has a bounded watchdog and one unstarted named-voice fallback; recognition/network failures pause the call and allow explicit retry (including browser-default mic). New private latest-answer preview, visible remembered opt-in call context, bounded local-context continuity, detailed follow-up routing and voice-style provider prompt. See [Phase 15](PHASE-15-CONVERSATIONAL-VOICE.md). Vercel frontend/direct provider code and separate Worker rollout remain distinct; this is not a native realtime voice provider or a guarantee of physical device speech support.

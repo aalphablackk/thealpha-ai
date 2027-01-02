@@ -62,9 +62,9 @@ export async function getPaidBudget(backend: Backend | null): Promise<PaidBudget
     !["limitMicro","reportedMicro","reservedMicro","inputTokens","outputTokens","requests","settled"].every(key=>Number.isSafeInteger(data[key]) && data[key]>=0)) throw Error("Invalid paid budget response.");
   return data;
 }
-export async function askProvider(backend: Backend | null, provider: string, messages: ChatMessage[], onText: (text:string)=>void, signal: AbortSignal, paidOptIn = false) {
+export async function askProvider(backend: Backend | null, provider: string, messages: ChatMessage[], onText: (text:string)=>void, signal: AbortSignal, paidOptIn = false, voice = false) {
   if (provider === "openai" && !paidOptIn) throw Error("Select and approve paid OpenAI manually.");
-  const res = await request("/chat", backend, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({provider,messages,...(provider === "openai" ? {paidOptIn:true} : {})}), signal });
+  const res = await request("/chat", backend, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({provider,messages,...(provider === "openai" ? {paidOptIn:true} : {}),...(voice?{replyStyle:"voice"}:{})}), signal });
   if (!res.body) throw Error("No response stream.");
   return readModelStream(res.body, onText, signal);
 }

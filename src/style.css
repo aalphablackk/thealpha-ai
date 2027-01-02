@@ -1461,3 +1461,7 @@ pre {
 .invitation-record div { display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
 .invitation-record small { display: block; }
 .invitation-login .gate { grid-column: 1 / -1; max-width: 30rem; margin: auto; width: 100%; }
+
+.call-last-answer { margin: 5px 0; font-size: 12px; min-width: 0; }
+.call-last-answer summary { cursor: pointer; }
+.call-last-answer p { max-height: 150px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
